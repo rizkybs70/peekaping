@@ -100,12 +100,12 @@ func TestMonitorService_WritesInOneTransactionOnEverySQLBackend(t *testing.T) {
 		_, err = heartbeats.Create(ctx, &heartbeat.CreateUpdateDto{MonitorID: original.ID, Status: shared.MonitorStatusUp})
 		require.NoError(t, err)
 		bus.TakeTopics() // the heartbeat's own event
-		require.Error(t, newService(failingStats{statService}).Delete(ctx, workspacetest.ID, original.ID))
+		require.Error(t, newService(failingStats{statService}).Delete(ctx, workspacetest.ID, original.ID, false))
 		unchanged("a delete whose stats fail")
 		assert.Equal(t, 1, count("monitors", original.ID))
 		assert.Equal(t, 1, count("heartbeats", original.ID), "the heartbeats, deleted before the stats failed, are back")
 
-		require.NoError(t, service.Delete(ctx, workspacetest.ID, original.ID))
+		require.NoError(t, service.Delete(ctx, workspacetest.ID, original.ID, false))
 		assert.Equal(t, []string{events.MonitorDeleted.Name()}, bus.Topics())
 		assert.Zero(t, count("monitors", original.ID)+count("heartbeats", original.ID)+count("monitor_notifications", original.ID)+count("monitor_tags", original.ID))
 
@@ -113,7 +113,7 @@ func TestMonitorService_WritesInOneTransactionOnEverySQLBackend(t *testing.T) {
 		bus.TakeTopics() // the delete's own event
 		_, err = service.UpdatePartial(ctx, workspacetest.ID, original.ID, &monitor.PartialUpdateDto{Name: &name}, false)
 		assert.ErrorIs(t, err, monitor.ErrMonitorNotFound)
-		assert.ErrorIs(t, service.Delete(ctx, workspacetest.ID, original.ID), monitor.ErrMonitorNotFound)
+		assert.ErrorIs(t, service.Delete(ctx, workspacetest.ID, original.ID, false), monitor.ErrMonitorNotFound)
 		assert.Empty(t, bus.Topics(), "and nothing is published")
 	})
 }

@@ -925,6 +925,38 @@ func (r *SQLRepositoryImpl) FreeGroupMembers(ctx context.Context, workspaceID wo
 	return err
 }
 
+// DescendantIDs walks the parent links down from the group in one read of the workspace's tree, and
+// returns what it holds parents before their own children: the monitors a recursive delete takes
+// with it. A cycle that had slipped into the data ends the walk rather than looping it.
+func (r *SQLRepositoryImpl) DescendantIDs(ctx context.Context, workspaceID workspace.ID, groupID string) ([]string, error) {
+	var rows []struct {
+		ID       string  `bun:"id"`
+		ParentID *string `bun:"parent_id"`
+	}
+	if err := dbtx.DB(ctx, r.db).NewSelect().Model((*sqlModel)(nil)).Column("id", "parent_id").
+		Where("workspace_id = ?", string(workspaceID)).
+		Scan(ctx, &rows); err != nil {
+		return nil, err
+	}
+	children := make(map[string][]string, len(rows))
+	for _, row := range rows {
+		if row.ParentID != nil {
+			children[*row.ParentID] = append(children[*row.ParentID], row.ID)
+		}
+	}
+	var ids []string
+	queue := []string{groupID}
+	for len(queue) > 0 && len(ids) < len(rows) {
+		current := queue[0]
+		queue = queue[1:]
+		for _, child := range children[current] {
+			ids = append(ids, child)
+			queue = append(queue, child)
+		}
+	}
+	return ids, nil
+}
+
 // groupChildRow is one member of a group as the group's check reads it: the member's name and
 // whether it is active, and the status of its last heartbeat, absent when it has none
 type groupChildRow struct {

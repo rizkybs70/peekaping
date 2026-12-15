@@ -84,6 +84,9 @@ type MonitorRepository interface {
 	// FreeGroupMembers clears the parent of a group's members, so that deleting the group leaves
 	// them as top-level monitors rather than members of a group that is gone.
 	FreeGroupMembers(ctx context.Context, workspaceID workspace.ID, groupID string) error
+	// DescendantIDs is every monitor the group holds, however deep, parents before their own
+	// children: what a delete with deleteChildren removes along with the group.
+	DescendantIDs(ctx context.Context, workspaceID workspace.ID, groupID string) ([]string, error)
 	// GroupChildren returns the members of a group monitor with the status of each one's last
 	// heartbeat, in the order they were created: what the group's own check adds up. A member that
 	// has never been checked is returned with HasBeat false. The members of another workspace's

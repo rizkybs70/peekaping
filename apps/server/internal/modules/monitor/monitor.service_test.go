@@ -133,6 +133,12 @@ func (m *MockMonitorRepository) FreeGroupMembers(ctx context.Context, workspaceI
 	return args.Error(0)
 }
 
+func (m *MockMonitorRepository) DescendantIDs(ctx context.Context, workspaceID workspace.ID, groupID string) ([]string, error) {
+	args := m.Called(ctx, workspaceID, groupID)
+	ids, _ := args.Get(0).([]string)
+	return ids, args.Error(1)
+}
+
 func (m *MockMonitorRepository) GroupChildren(ctx context.Context, workspaceID workspace.ID, groupID string) ([]shared.GroupChildStatus, error) {
 	args := m.Called(ctx, workspaceID, groupID)
 	children, _ := args.Get(0).([]shared.GroupChildStatus)
@@ -1229,7 +1235,7 @@ func TestMonitorService_Delete(t *testing.T) {
 		mockStatsService.On("DeleteByMonitorID", inTx, monitorID).Run(record("stats")).Return(nil)
 		mockRepo.On("Delete", inTx, testWorkspace, monitorID).Run(record("monitor")).Return(nil)
 
-		err := service.Delete(ctx, testWorkspace, monitorID)
+		err := service.Delete(ctx, testWorkspace, monitorID, false)
 
 		assert.NoError(t, err)
 		assert.Equal(t, []string{"lookup", "heartbeats", "stats", "monitor", "notification links", "tag links"}, order, "the monitor is looked up first, and its links go only after its row, so a live monitor never loses its notification channels")
@@ -1266,7 +1272,7 @@ func TestMonitorService_Delete(t *testing.T) {
 			mockStatsService.On("DeleteByMonitorID", mock.Anything, "gone123").Return(nil).Maybe()
 			mockRepo.On("Delete", mock.Anything, testWorkspace, "gone123").Return(nil).Maybe()
 
-			err := service.Delete(ctx, testWorkspace, "gone123")
+			err := service.Delete(ctx, testWorkspace, "gone123", false)
 
 			tc.wantErr(t, err)
 			mockNotificationService.AssertNotCalled(t, "DeleteByMonitorID", mock.Anything, mock.Anything)
@@ -1316,7 +1322,7 @@ func TestMonitorService_Delete(t *testing.T) {
 			mockRepo.On("FindByID", inTx, testWorkspace, "monitor123").Return(&Model{ID: "monitor123"}, nil)
 			tc.setUp(mockRepo, mockHeartbeatService, mockNotificationService, mockTagService, mockStatsService)
 
-			err := service.Delete(ctx, testWorkspace, "monitor123")
+			err := service.Delete(ctx, testWorkspace, "monitor123", false)
 
 			require.ErrorContains(t, err, "delete failed")
 			tx := transactionOf(service)

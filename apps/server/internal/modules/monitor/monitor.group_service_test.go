@@ -38,22 +38,23 @@ func TestMonitorService_ResolveParentTellsAnOmittedParentFromANull(t *testing.T)
 	inGroup := parentPtr("group-1")
 	repo.On("FindByID", ctx, testWorkspace, "group-2").Return(&Model{ID: "group-2", Type: shared.MonitorTypeGroup}, nil)
 
-	omitted, err := service.resolveParent(ctx, testWorkspace, "child-1", "http", nil, false, inGroup)
+	omitted, err := service.resolveParent(ctx, testWorkspace, "child-1", nil, false, inGroup)
 	require.NoError(t, err)
 	assert.Equal(t, inGroup, omitted, "a request that says nothing about the parent keeps the group")
 
-	cleared, err := service.resolveParent(ctx, testWorkspace, "child-1", "http", nil, true, inGroup)
+	cleared, err := service.resolveParent(ctx, testWorkspace, "child-1", nil, true, inGroup)
 	require.NoError(t, err)
 	assert.Nil(t, cleared, "a null parent_id takes the monitor out of its group")
 
-	named, err := service.resolveParent(ctx, testWorkspace, "child-1", "http", parentPtr("group-2"), true, inGroup)
+	named, err := service.resolveParent(ctx, testWorkspace, "child-1", parentPtr("group-2"), true, inGroup)
 	require.NoError(t, err)
 	require.NotNil(t, named)
 	assert.Equal(t, "group-2", *named, "a named parent moves the monitor to that group")
 }
 
-// A parent has to be a group of the same workspace that is not a member itself, and a group has no
-// parent of its own: each of those is refused, so that groups can't nest and never point at nothing.
+// A parent has to be a group of the same workspace. A group may itself be a member of a group, as in
+// Uptime Kuma, where groups nest: what a parent must never be is inside the monitor it would hold,
+// and a monitor is never its own parent.
 func TestMonitorService_ACreateRefusesAParentThatIsNotUsable(t *testing.T) {
 	ctx := context.Background()
 
@@ -78,27 +79,44 @@ func TestMonitorService_ACreateRefusesAParentThatIsNotUsable(t *testing.T) {
 		require.ErrorAs(t, err, &invalid)
 		repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything, mock.Anything)
 	})
+}
 
-	t.Run("a parent that is a member of another group", func(t *testing.T) {
+// A group inside a group is what Uptime Kuma allows: the parent is a group of its own, and the
+// monitor is stored with its id as its parent.
+func TestMonitorService_AGroupMayBelongToAGroup(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("a monitor inside a group that is nested itself", func(t *testing.T) {
 		service, repo, _, _, _, _, _, _ := setupMonitorService()
 		nested := &Model{ID: "nested", Type: shared.MonitorTypeGroup, ParentID: parentPtr("outer")}
 		repo.On("FindByID", ctx, testWorkspace, "nested").Return(nested, nil)
+		var saved *Model
+		repo.On("Create", inTx, testWorkspace, mock.Anything).Run(func(args mock.Arguments) {
+			saved = args.Get(2).(*Model)
+		}).Return(&Model{ID: "child-1"}, nil)
 
 		_, err := service.Create(ctx, testWorkspace, childCreateDto("http", parentPtr("nested")))
 
-		var invalid *InvalidParentError
-		require.ErrorAs(t, err, &invalid)
-		repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything, mock.Anything)
+		require.NoError(t, err)
+		require.NotNil(t, saved)
+		require.NotNil(t, saved.ParentID)
+		assert.Equal(t, "nested", *saved.ParentID)
 	})
 
-	t.Run("a group that names a parent", func(t *testing.T) {
+	t.Run("a group inside another group", func(t *testing.T) {
 		service, repo, _, _, _, _, _, _ := setupMonitorService()
+		repo.On("FindByID", ctx, testWorkspace, "outer").Return(&Model{ID: "outer", Type: shared.MonitorTypeGroup}, nil)
+		var saved *Model
+		repo.On("Create", inTx, testWorkspace, mock.Anything).Run(func(args mock.Arguments) {
+			saved = args.Get(2).(*Model)
+		}).Return(&Model{ID: "inner"}, nil)
 
-		_, err := service.Create(ctx, testWorkspace, childCreateDto(shared.MonitorTypeGroup, parentPtr("group")))
+		_, err := service.Create(ctx, testWorkspace, childCreateDto(shared.MonitorTypeGroup, parentPtr("outer")))
 
-		var invalid *InvalidParentError
-		require.ErrorAs(t, err, &invalid)
-		repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything, mock.Anything)
+		require.NoError(t, err)
+		require.NotNil(t, saved)
+		require.NotNil(t, saved.ParentID)
+		assert.Equal(t, "outer", *saved.ParentID, "groups nest")
 	})
 }
 
@@ -139,13 +157,51 @@ func TestMonitorService_AGroupIsCreatedWithNoProbeAndNoConfig(t *testing.T) {
 	assert.NoError(t, service.ValidateMonitorConfig(shared.MonitorTypeGroup, `{"anything":true}`))
 }
 
-// A monitor can't be made its own group.
+// A group that is turned into another monitor type lets go of what it held: its members become
+// top-level monitors, as in Uptime Kuma, where a group turned into another type has no children left.
+func TestMonitorService_ATypeChangeAwayFromGroupFreesItsMembers(t *testing.T) {
+	ctx := context.Background()
+	service, repo, _, _, _, _, _, _ := setupMonitorService()
+	const monitorID = "monitor-1"
+	config := `{"url":"https://example.com/health","method":"GET","encoding":"json","accepted_statuscodes":["2XX"],"authMethod":"none"}`
+	asGroup := &Model{ID: monitorID, Type: shared.MonitorTypeGroup, WorkspaceID: testWorkspace}
+	asHTTP := &Model{ID: monitorID, Type: "http", WorkspaceID: testWorkspace, Config: config}
+	repo.On("FindByID", inTx, testWorkspace, monitorID).Return(asGroup, nil).Once()
+	repo.On("FindByID", inTx, testWorkspace, monitorID).Return(asHTTP, nil)
+	repo.On("UpdatePartial", inTx, testWorkspace, monitorID, mock.Anything).Return(nil)
+	repo.On("FreeGroupMembers", inTx, testWorkspace, monitorID).Return(nil).Once()
+	monitorType := "http"
+
+	result, err := service.UpdatePartial(ctx, testWorkspace, monitorID, &PartialUpdateDto{Type: &monitorType, Config: &config}, true)
+
+	require.NoError(t, err)
+	assert.Equal(t, "http", result.Type)
+	repo.AssertCalled(t, "FreeGroupMembers", inTx, testWorkspace, monitorID)
+}
+
+// A monitor can't be made its own group, and a group can't be moved inside itself: both would leave
+// a loop of parents (what Uptime Kuma refuses as an invalid monitor group).
 func TestMonitorService_AnUpdateRefusesItselfAsItsParent(t *testing.T) {
 	ctx := context.Background()
 	service, repo, _, _, _, _, _, _ := setupMonitorService()
 	repo.On("FindByID", inTx, testWorkspace, "monitor-1").Return(&Model{ID: "monitor-1", Type: "http", WorkspaceID: testWorkspace}, nil)
 
 	_, err := service.UpdateFull(ctx, testWorkspace, "monitor-1", childCreateDto("http", parentPtr("monitor-1")))
+
+	var invalid *InvalidParentError
+	require.ErrorAs(t, err, &invalid)
+	repo.AssertNotCalled(t, "UpdateFull", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+}
+
+// A group can't be moved into a group that is already inside it: the walk up from the wanted parent
+// meets the monitor itself, which is the cycle Uptime Kuma refuses.
+func TestMonitorService_AnUpdateRefusesAGroupThatIsAlreadyInsideIt(t *testing.T) {
+	ctx := context.Background()
+	service, repo, _, _, _, _, _, _ := setupMonitorService()
+	repo.On("FindByID", inTx, testWorkspace, "inner").Return(&Model{ID: "inner", Type: shared.MonitorTypeGroup, WorkspaceID: testWorkspace}, nil)
+	repo.On("FindByID", inTx, testWorkspace, "outer").Return(&Model{ID: "outer", Type: shared.MonitorTypeGroup, WorkspaceID: testWorkspace, ParentID: parentPtr("inner")}, nil)
+
+	_, err := service.UpdateFull(ctx, testWorkspace, "inner", childCreateDto(shared.MonitorTypeGroup, parentPtr("outer")))
 
 	var invalid *InvalidParentError
 	require.ErrorAs(t, err, &invalid)
@@ -166,7 +222,7 @@ func TestMonitorService_DeletingAGroupFreesItsMembersOnly(t *testing.T) {
 		notifications.On("DeleteByMonitorID", inTx, "group-1").Return(nil)
 		tags.On("DeleteByMonitorID", inTx, "group-1").Return(nil)
 
-		require.NoError(t, service.Delete(ctx, testWorkspace, "group-1"))
+		require.NoError(t, service.Delete(ctx, testWorkspace, "group-1", false))
 		repo.AssertCalled(t, "FreeGroupMembers", inTx, testWorkspace, "group-1")
 	})
 
@@ -179,7 +235,32 @@ func TestMonitorService_DeletingAGroupFreesItsMembersOnly(t *testing.T) {
 		notifications.On("DeleteByMonitorID", inTx, "monitor-1").Return(nil)
 		tags.On("DeleteByMonitorID", inTx, "monitor-1").Return(nil)
 
-		require.NoError(t, service.Delete(ctx, testWorkspace, "monitor-1"))
+		require.NoError(t, service.Delete(ctx, testWorkspace, "monitor-1", false))
 		repo.AssertNotCalled(t, "FreeGroupMembers", mock.Anything, mock.Anything, mock.Anything)
 	})
+}
+
+// A delete with deleteChildren takes everything the group holds, however deep, and takes what a
+// group holds before the group itself: the deepest member goes first.
+func TestMonitorService_DeletingAGroupWithItsChildren(t *testing.T) {
+	ctx := context.Background()
+	service, repo, heartbeats, _, notifications, tags, _, stats := setupMonitorService()
+	repo.On("FindByID", inTx, testWorkspace, "outer").Return(&Model{ID: "outer", Type: shared.MonitorTypeGroup}, nil)
+	// parents before their own children, as the repository gives them
+	repo.On("DescendantIDs", inTx, testWorkspace, "outer").Return([]string{"inner", "member"}, nil).Once()
+
+	var order []string
+	for _, id := range []string{"outer", "inner", "member"} {
+		id := id
+		heartbeats.On("DeleteByMonitorID", inTx, id).Return(nil)
+		stats.On("DeleteByMonitorID", inTx, id).Return(nil)
+		repo.On("Delete", inTx, testWorkspace, id).Run(func(mock.Arguments) { order = append(order, id) }).Return(nil)
+		notifications.On("DeleteByMonitorID", inTx, id).Return(nil)
+		tags.On("DeleteByMonitorID", inTx, id).Return(nil)
+	}
+
+	require.NoError(t, service.Delete(ctx, testWorkspace, "outer", true))
+
+	assert.Equal(t, []string{"member", "inner", "outer"}, order, "what the group holds goes before the group")
+	repo.AssertNotCalled(t, "FreeGroupMembers", mock.Anything, mock.Anything, mock.Anything)
 }

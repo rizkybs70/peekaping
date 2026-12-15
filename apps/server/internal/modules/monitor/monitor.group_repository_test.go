@@ -83,6 +83,31 @@ func TestAGroupIsCheckedByTheServerAndNotByAProbe(t *testing.T) {
 	})
 }
 
+// A group's descendants are everything it holds, however deep, parents before their own children,
+// and nothing outside it: what a recursive delete takes with the group.
+func TestAGroupsDescendantsAreEverythingItHolds(t *testing.T) {
+	forEachSQLBackend(t, func(t *testing.T, db *bun.DB) {
+		repo := NewSQLRepository(db)
+		ctx := context.Background()
+		outer, err := repo.Create(ctx, testWorkspace, groupMonitor("Outer"))
+		require.NoError(t, err)
+		innerSpec := groupMonitor("Inner")
+		innerSpec.ParentID = &outer.ID
+		inner, err := repo.Create(ctx, testWorkspace, innerSpec)
+		require.NoError(t, err)
+		member, err := repo.Create(ctx, testWorkspace, childOf("Member", inner.ID))
+		require.NoError(t, err)
+		elsewhere, err := repo.Create(ctx, testWorkspace, monitorOn("Elsewhere", true))
+		require.NoError(t, err)
+
+		ids, err := repo.DescendantIDs(ctx, testWorkspace, outer.ID)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{inner.ID, member.ID}, ids, "parents before their children, and nothing outside the group")
+		assert.NotContains(t, ids, elsewhere.ID)
+	})
+}
+
 // A group that holds nothing is still checked: its check reports Pending ("Group empty"), and its
 // stored status starts there.
 func TestAGroupWithNoMembersStaysPending(t *testing.T) {

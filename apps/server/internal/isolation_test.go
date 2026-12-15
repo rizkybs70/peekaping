@@ -62,6 +62,7 @@ var anyWorkspaceCallers = map[string]string{
 	"internal/modules/scheduler.DatabaseSource.ListActive": "the scheduler lists the active monitors of every workspace",
 	"internal/modules/check.Loader.Load":                   "a check loads its monitor by ID, whatever its workspace",
 	"internal/modules/check.Loader.isUnderMaintenance":     "a check looks up the maintenance windows of its monitor",
+	"internal/modules/check.Loader.coveredByAMaintenance":  "a check looks up the maintenance windows of its monitor, and of the groups above it: a window on a group covers what it holds",
 	"internal/modules/healthcheck.MonitorUnderMaintenance": "a push checks the maintenance windows of its monitor",
 	"internal/modules/stale.Watchdog.checkActiveMonitors":  "the watchdog looks for stale monitors in every workspace",
 	"internal/modules/stale.Watchdog.forgetGoneMonitors":   "the watchdog finds out whether a stale monitor is still checked, in any workspace",

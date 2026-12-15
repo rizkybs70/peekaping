@@ -76,10 +76,11 @@ type Monitor struct {
 	Type string `json:"type" validate:"required" example:"http"`
 
 	// ParentID is the group this monitor belongs to, nil for a top-level monitor. A group is a
-	// monitor of type group: it is never checked, it has no heartbeat of its own, and its status is
-	// what its members add up to (see MonitorTypeGroup). A monitor's parent is a group in the same
-	// workspace, and a group has no parent of its own: groups do not nest.
-	ParentID *string `json:"parent_id" nullable:"true" doc:"The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace, and a group has no parent of its own." example:"6830ad485361f19c598d6d90"`
+	// monitor of type group: its check reads the monitors it holds and reports what they add up to,
+	// so it has a heartbeat of its own like any other monitor. A monitor's parent is a group in the
+	// same workspace, and groups nest: a group may belong to another group, but never to one it
+	// holds, which would leave the two of them in a loop of parents.
+	ParentID *string `json:"parent_id" nullable:"true" doc:"The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace, and groups nest: a group may belong to another group, but not to one it holds." example:"6830ad485361f19c598d6d90"`
 
 	// monitor name
 	Name string `json:"name" example:"Monitor"`

@@ -35,6 +35,8 @@ type UpdatePartialInput = httpx.Input[PartialUpdateDto, UpdatePartialParams]
 
 type DeleteParams struct {
 	Id string `path:"id" doc:"Monitor ID" required:"true"`
+	// A group's members are freed rather than deleted by default, as in Uptime Kuma
+	DeleteChildren bool `query:"delete_children" doc:"For a group: false (the default) frees its members, so that they become top-level monitors; true deletes everything the group holds, however deep. Ignored for any other monitor." default:"false"`
 }
 type DeleteInput = httpx.Input[httpx.NoBody, DeleteParams]
 

@@ -2930,7 +2930,7 @@
             "type": "boolean"
           },
           "parent_id": {
-            "description": "The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace, and a group has no parent of its own.",
+            "description": "The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace, and groups nest: a group may belong to another group, but not to one it holds.",
             "examples": [
               "6830ad485361f19c598d6d90"
             ],
@@ -12859,6 +12859,16 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "description": "For a group: false (the default) frees its members, so that they become top-level monitors; true deletes everything the group holds, however deep. Ignored for any other monitor.",
+            "in": "query",
+            "name": "delete_children",
+            "schema": {
+              "default": false,
+              "description": "For a group: false (the default) frees its members, so that they become top-level monitors; true deletes everything the group holds, however deep. Ignored for any other monitor.",
+              "type": "boolean"
             }
           }
         ],

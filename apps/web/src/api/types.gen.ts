@@ -985,7 +985,7 @@ export type MonitorMonitorResponseDto = {
    */
   over_limit: boolean;
   /**
-   * The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace, and a group has no parent of its own.
+   * The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace, and groups nest: a group may belong to another group, but not to one it holds.
    */
   parent_id: string | null;
   /**
@@ -5061,7 +5061,12 @@ export type DeleteMonitorsByIdData = {
      */
     id: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * For a group: false (the default) frees its members, so that they become top-level monitors; true deletes everything the group holds, however deep. Ignored for any other monitor.
+     */
+    delete_children?: boolean;
+  };
   url: "/api/v1/monitors/{id}";
 };
 

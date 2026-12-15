@@ -591,7 +591,11 @@ func (ic *MonitorController) Delete(ctx context.Context, input *DeleteInput) (*h
 	r := input.Request
 	id := r.PathValue("id")
 
-	if err := ic.monitorService.Delete(ctx, workspaceID, id); err != nil {
+	deleteChildren, err := queryBool(r, "delete_children", "delete_children must be true or false")
+	if err != nil {
+		return nil, err
+	}
+	if err := ic.monitorService.Delete(ctx, workspaceID, id, deleteChildren != nil && *deleteChildren); err != nil {
 		return nil, ic.failWrite("delete", err)
 	}
 
