@@ -428,7 +428,7 @@ func (mr *MonitorServiceImpl) CreateWithoutEvent(ctx context.Context, workspaceI
 	}
 	// The group the monitor belongs to, checked: it must exist in this workspace, be a group, and
 	// have no parent of its own (groups don't nest). A group has no parent itself.
-	parent, err := mr.resolveParent(ctx, workspaceID, "", createModel.Type, monitorCreateDto.ParentID, nil)
+	parent, err := mr.resolveParent(ctx, workspaceID, "", createModel.Type, monitorCreateDto.ParentID, monitorCreateDto.parentIDSet, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -483,15 +483,20 @@ func newCreateModel(workspaceID workspace.ID, monitorCreateDto *CreateUpdateDto)
 // don't nest. Any other parent must exist in the monitor's workspace, be a group, and have no
 // parent of its own, and a monitor is never its own parent. An absent parent keeps the monitor
 // where it is (currentParent), which on a create is top-level.
-func (mr *MonitorServiceImpl) resolveParent(ctx context.Context, workspaceID workspace.ID, selfID, monitorType string, wanted, currentParent *string) (*string, error) {
+func (mr *MonitorServiceImpl) resolveParent(ctx context.Context, workspaceID workspace.ID, selfID, monitorType string, wanted *string, wantedSet bool, currentParent *string) (*string, error) {
 	if monitorType == shared.MonitorTypeGroup {
 		if wanted != nil {
 			return nil, &InvalidParentError{Err: errors.New("a group monitor can't have a parent: groups don't nest")}
 		}
 		return nil, nil
 	}
-	if wanted == nil {
+	// A request that leaves parent_id out keeps the monitor's group; a request that sends null
+	// takes the monitor out of it, which is why the two cases are told apart by presence
+	if !wantedSet {
 		return currentParent, nil
+	}
+	if wanted == nil {
+		return nil, nil
 	}
 	parentID := *wanted
 	if selfID != "" && parentID == selfID {
@@ -732,7 +737,7 @@ func (mr *MonitorServiceImpl) storeFullUpdate(ctx context.Context, workspaceID w
 // validateFullShape checks the group, the probes and the location rule against the monitor as it
 // will be, and sets the rule the update writes
 func (mr *MonitorServiceImpl) validateFullShape(ctx context.Context, current *Model, monitor *CreateUpdateDto, model *Model) error {
-	parent, err := mr.resolveParent(ctx, current.WorkspaceID, current.ID, model.Type, monitor.ParentID, current.ParentID)
+	parent, err := mr.resolveParent(ctx, current.WorkspaceID, current.ID, model.Type, monitor.ParentID, monitor.parentIDSet, current.ParentID)
 	if err != nil {
 		return err
 	}

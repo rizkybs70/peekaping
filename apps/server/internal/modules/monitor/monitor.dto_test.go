@@ -121,3 +121,31 @@ func TestCreateUpdateDtoApplyCreateDefaultsLeavesTheRestAlone(t *testing.T) {
 		})
 	}
 }
+
+// A decoded request remembers whether it had parent_id at all, so that an update can tell a null
+// (take the monitor out of its group) from an omitted field (leave its group alone).
+func TestCreateUpdateDtoParentIDPresence(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		set  bool
+		want *string
+	}{
+		{"omitted is not present", `{"type":"http"}`, false, nil},
+		{"explicit null is present", `{"type":"http","parent_id":null}`, true, nil},
+		{"another case of the name is present", `{"type":"http","Parent_ID":null}`, true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var dto CreateUpdateDto
+			require.NoError(t, json.Unmarshal([]byte(tc.body), &dto))
+			assert.Equal(t, tc.set, dto.parentIDSet)
+			assert.Equal(t, tc.want, dto.ParentID)
+		})
+	}
+
+	var named CreateUpdateDto
+	require.NoError(t, json.Unmarshal([]byte(`{"type":"http","parent_id":"group-1"}`), &named))
+	assert.True(t, named.parentIDSet)
+	require.NotNil(t, named.ParentID)
+	assert.Equal(t, "group-1", *named.ParentID)
+}

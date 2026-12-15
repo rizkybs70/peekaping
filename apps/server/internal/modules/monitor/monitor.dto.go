@@ -13,7 +13,7 @@ import (
 type CreateUpdateDto struct {
 	Type            string   `json:"type" validate:"required" example:"http"`
 	Name            string   `json:"name" validate:"required,min=3" example:"My Monitor"`
-	ParentID        *string  `json:"parent_id" nullable:"true" doc:"The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace; a group has no parent of its own, so groups do not nest. Omitted on create, the monitor is top-level; omitted on update, the monitor keeps its group." example:"6830ad485361f19c598d6d90"`
+	ParentID        *string  `json:"parent_id" nullable:"true" doc:"The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace; a group has no parent of its own, so groups do not nest. Omitted on create, the monitor is top-level; omitted on update, the monitor keeps its group; null on update takes it out of its group." example:"6830ad485361f19c598d6d90"`
 	Interval        int      `json:"interval" validate:"min=20" example:"60"`
 	MaxRetries      int      `json:"max_retries" validate:"min=0" example:"3"`
 	RetryInterval   int      `json:"retry_interval" validate:"min=20" example:"60"`
@@ -34,10 +34,15 @@ type CreateUpdateDto struct {
 	LocationRule      shared.LocationRule `json:"location_rule,omitempty" enum:"any,all,at_least" doc:"How many of the monitor's locations must be Down for the monitor to be Down: any (one is enough), all (every location that counts) or at_least (location_threshold of them). Omitted on create, the rule is any; omitted on update, the monitor keeps its rule. Locations whose probe is offline, or that haven't reported, don't count." example:"any"`
 	LocationThreshold *int                `json:"location_threshold,omitempty" doc:"With the at_least rule, how many locations must be Down: from 1 to the number of probes the monitor runs on. Required with at_least and not allowed with any other rule." example:"2"`
 	activeSet         bool
+	// parentIDSet records whether the request had parent_id at all, so that an update can tell
+	// "take this monitor out of its group" (a null) from "leave its group alone" (omitted): both
+	// arrive as a nil pointer.
+	parentIDSet bool
 }
 
-// UnmarshalJSON records whether active was present so create requests can apply
-// the historical default without changing full-update semantics.
+// UnmarshalJSON records whether active and parent_id were present, so create requests can apply
+// the historical default without changing full-update semantics, and so an update can tell a null
+// parent_id from an omitted one.
 func (dto *CreateUpdateDto) UnmarshalJSON(data []byte) error {
 	type plain CreateUpdateDto
 	*dto = CreateUpdateDto{}
@@ -46,6 +51,10 @@ func (dto *CreateUpdateDto) UnmarshalJSON(data []byte) error {
 	}
 	var err error
 	dto.activeSet, err = utils.HasJSONKey(data, "active")
+	if err != nil {
+		return err
+	}
+	dto.parentIDSet, err = utils.HasJSONKey(data, "parent_id")
 	return err
 }
 

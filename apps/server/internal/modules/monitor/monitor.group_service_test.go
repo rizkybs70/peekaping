@@ -15,9 +15,12 @@ func parentPtr(id string) *string { return &id }
 
 func childCreateDto(monitorType string, parentID *string) *CreateUpdateDto {
 	return &CreateUpdateDto{
-		Type:           monitorType,
-		Name:           "Child monitor",
-		ParentID:       parentID,
+		Type:     monitorType,
+		Name:     "Child monitor",
+		ParentID: parentID,
+		// A request that names a parent has the field, which is what tells an update to move the
+		// monitor from what an update that clears it (a null) does
+		parentIDSet:    parentID != nil,
 		Interval:       60,
 		Timeout:        16,
 		MaxRetries:     3,
@@ -25,6 +28,28 @@ func childCreateDto(monitorType string, parentID *string) *CreateUpdateDto {
 		ResendInterval: 0,
 		Active:         true,
 	}
+}
+
+// A request that leaves parent_id out keeps the monitor's group, and a request that sends it as
+// null takes the monitor out of it: the two are the same nil pointer, so presence decides.
+func TestMonitorService_ResolveParentTellsAnOmittedParentFromANull(t *testing.T) {
+	ctx := context.Background()
+	service, repo, _, _, _, _, _, _ := setupMonitorService()
+	inGroup := parentPtr("group-1")
+	repo.On("FindByID", ctx, testWorkspace, "group-2").Return(&Model{ID: "group-2", Type: shared.MonitorTypeGroup}, nil)
+
+	omitted, err := service.resolveParent(ctx, testWorkspace, "child-1", "http", nil, false, inGroup)
+	require.NoError(t, err)
+	assert.Equal(t, inGroup, omitted, "a request that says nothing about the parent keeps the group")
+
+	cleared, err := service.resolveParent(ctx, testWorkspace, "child-1", "http", nil, true, inGroup)
+	require.NoError(t, err)
+	assert.Nil(t, cleared, "a null parent_id takes the monitor out of its group")
+
+	named, err := service.resolveParent(ctx, testWorkspace, "child-1", "http", parentPtr("group-2"), true, inGroup)
+	require.NoError(t, err)
+	require.NotNil(t, named)
+	assert.Equal(t, "group-2", *named, "a named parent moves the monitor to that group")
 }
 
 // A parent has to be a group of the same workspace that is not a member itself, and a group has no

@@ -859,7 +859,7 @@ export type MonitorCreateUpdateDto = {
   name: string;
   notification_ids: Array<string>;
   /**
-   * The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace; a group has no parent of its own, so groups do not nest. Omitted on create, the monitor is top-level; omitted on update, the monitor keeps its group.
+   * The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace; a group has no parent of its own, so groups do not nest. Omitted on create, the monitor is top-level; omitted on update, the monitor keeps its group; null on update takes it out of its group.
    */
   parent_id?: string | null;
   /**
