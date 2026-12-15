@@ -859,6 +859,10 @@ export type MonitorCreateUpdateDto = {
   name: string;
   notification_ids: Array<string>;
   /**
+   * The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace; a group has no parent of its own, so groups do not nest. Omitted on create, the monitor is top-level; omitted on update, the monitor keeps its group.
+   */
+  parent_id?: string | null;
+  /**
    * The probes that run the monitor's checks, by id: one or more, none twice, and each must run the monitor's type. Omitted on create (not an empty list), the monitor runs on the default probes that aren't disabled and run its type, which an instance admin chooses and which is local until then; omitted on update, it keeps its probes. A push monitor runs on local only.
    */
   probe_ids?: Array<string> | null;
@@ -880,6 +884,7 @@ export type MonitorCreateUpdateDto = {
     | ("any" | "all" | "at_least")
     | (number | null)
     | Array<string>
+    | (string | null)
     | (Array<string> | null)
     | (Array<string> | null)
     | undefined;
@@ -979,6 +984,10 @@ export type MonitorMonitorResponseDto = {
    * True when the monitor is active but past its workspace's limit of active monitors: the newest active monitors past the limit are not checked, and nothing notifies for them. Lowering a limit pauses and deletes nothing, so the monitor keeps its active setting and runs again once it is within the limit, when the limit is raised or an older monitor is paused or deleted.
    */
   over_limit: boolean;
+  /**
+   * The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace, and a group has no parent of its own.
+   */
+  parent_id: string | null;
   /**
    * The probes that run the monitor's checks, by id: one or more. local is Peekaping itself.
    */
