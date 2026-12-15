@@ -667,7 +667,6 @@
   "monitors": {
     "card": {
       "check_interval": "검사 간격:",
-      "group_not_checked": "Group, not checked",
       "loading_more": "더 불러오는 중..."
     },
     "empty_state": {

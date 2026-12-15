@@ -667,7 +667,6 @@
   "monitors": {
     "card": {
       "check_interval": "チェック間隔:",
-      "group_not_checked": "Group, not checked",
       "loading_more": "読み込み中…"
     },
     "empty_state": {

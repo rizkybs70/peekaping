@@ -667,7 +667,6 @@
   "monitors": {
     "card": {
       "check_interval": "Khoảng thời gian kiểm tra:",
-      "group_not_checked": "Group, not checked",
       "loading_more": "Đang tải thêm..."
     },
     "empty_state": {

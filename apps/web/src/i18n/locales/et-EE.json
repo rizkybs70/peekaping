@@ -667,7 +667,6 @@
   "monitors": {
     "card": {
       "check_interval": "Kontrollintervall:",
-      "group_not_checked": "Group, not checked",
       "loading_more": "Laadimine jätkub..."
     },
     "empty_state": {

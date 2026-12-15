@@ -667,7 +667,9 @@
   "monitors": {
     "card": {
       "check_interval": "Interval pemeriksaan:",
-      "group_not_checked": "Group, not checked",
+      "group_collapse": "Sembunyikan anggota",
+      "group_expand": "Tampilkan anggota",
+      "group_members": "{{count}} monitor",
       "loading_more": "Memuat lebih banyak..."
     },
     "empty_state": {
@@ -946,7 +948,7 @@
           "title": "Saluran Pemberitahuan"
         },
         "parent": {
-          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "description": "Anggota ditampilkan di bawah grupnya, dan sebuah grup boleh berada di dalam grup lain.",
           "label": "Parent group",
           "none": "No group (top level)",
           "placeholder": "Select a group"
@@ -1071,7 +1073,7 @@
         "port_465_warning": "Port 465 biasanya memerlukan TLS langsung (SMTPS). Harap aktifkan “Gunakan TLS Langsung (SMTPS)” untuk koneksi aman."
       },
       "group": {
-        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "description": "Grup memegang monitor lain. Pemeriksaannya sendiri membaca mereka pada intervalnya dan melaporkan hasil penjumlahannya: Down menang atas Pending atas Up, dan anggota yang sedang maintenance dihitung up.",
         "title": "Group"
       }
     },
@@ -1104,6 +1106,7 @@
       "current_status": "Status saat ini",
       "dialogs": {
         "delete": {
+          "delete_children": "Hapus juga monitor yang dipegang grup ini",
           "description": "Tindakan ini tidak dapat dibatalkan. Ini akan menghapus monitor secara permanen beserta semua data terkait.",
           "title": "Apakah Anda benar-benar yakin?"
         },
@@ -1119,7 +1122,7 @@
       "expiring_soon": "Segera kedaluwarsa",
       "for": "untuk",
       "group": {
-        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+        "description": "Ini grup: statusnya adalah hasil penjumlahan monitor yang dipegangnya. Down menang atas Pending atas Up, dan anggota yang sedang maintenance dihitung up."
       },
       "live_status": "Status Langsung",
       "locations": {

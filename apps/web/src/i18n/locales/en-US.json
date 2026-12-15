@@ -667,7 +667,9 @@
   "monitors": {
     "card": {
       "check_interval": "Check interval:",
-      "group_not_checked": "Group, not checked",
+      "group_collapse": "Hide members",
+      "group_expand": "Show members",
+      "group_members": "{{count}} monitors",
       "loading_more": "Loading more..."
     },
     "empty_state": {
@@ -946,7 +948,7 @@
           "title": "Notification channels"
         },
         "parent": {
-          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "description": "Members are listed under their group, and a group may itself belong to a group.",
           "label": "Parent group",
           "none": "No group (top level)",
           "placeholder": "Select a group"
@@ -1071,7 +1073,7 @@
         "tcp": "TCP Port Monitor"
       },
       "group": {
-        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "description": "A group holds other monitors. Its own check reads them on its interval and reports what they add up to: Down wins over Pending over Up, and a member under maintenance counts as up.",
         "title": "Group"
       }
     },
@@ -1104,6 +1106,7 @@
       "current_status": "Current status",
       "dialogs": {
         "delete": {
+          "delete_children": "Delete the monitors this group holds, too",
           "description": "This action cannot be undone. This will permanently delete monitor and all related data.",
           "title": "Are you absolutely sure?"
         },
@@ -1119,7 +1122,7 @@
       "expiring_soon": "Expiring soon",
       "for": "for",
       "group": {
-        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+        "description": "This is a group: its status is what the monitors it holds add up to. Down wins over Pending over Up, and a member under maintenance counts as up."
       },
       "live_status": "Live Status",
       "locations": {

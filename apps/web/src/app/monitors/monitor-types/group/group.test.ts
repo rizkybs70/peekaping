@@ -34,8 +34,8 @@ describe("group monitor type", () => {
     expect(() => JSON.parse(body.config ?? "{}")).not.toThrow();
   });
 
-  it("forces parent_id null even when the form holds a group", () => {
-    expect(serialize({ ...groupDefaultValues, parent_id: "group-9" }).parent_id).toBeNull();
+  it("sends the group the form picked, since groups nest", () => {
+    expect(serialize({ ...groupDefaultValues, parent_id: "group-9" }).parent_id).toBe("group-9");
   });
 
   it("reads back the defaults it writes", () => {

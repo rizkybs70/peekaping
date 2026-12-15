@@ -17,28 +17,26 @@ import {
 } from "@/components/ui/select";
 import { useLocalizedTranslation } from "@/hooks/useTranslation";
 import { useMonitorFormContext } from "../../context/monitor-form-context";
-import { validParentGroups } from "../../monitors-tree";
+import { groupPathLabel, validParentGroups } from "../../monitors-tree";
 
 // The value the select holds for "no group", since a Select item's value can't be null
 const NO_PARENT = "none";
 
-// The monitor's group: a clearable select of the workspace's top-level groups. A group is never a
-// member, so a group's own form doesn't show it, and it is hidden when the workspace has no group:
-// there is nothing to pick, and the Type select's "Group" is how a group gets made first.
+// The monitor's group: a clearable select of the workspace's groups, each labelled with the groups
+// above it. Groups nest, as in Uptime Kuma, so a group's own form shows it too (a group may be made
+// inside another), and the select leaves out the monitor itself and the groups it holds: either
+// would leave the two of them in a loop of parents, which the server refuses as well. It is hidden
+// when there is no group to pick: the Type select's "Group" is how a group gets made first.
 const ParentGroup = () => {
   const { form, monitor } = useMonitorFormContext();
   const { t } = useLocalizedTranslation();
-  const type = form.watch("type");
 
   // The list the whole app shares; a workspace's first 100 monitors hold its groups in practice.
-  // A group's own form has no parent to pick, so it doesn't ask.
-  const { data } = useQuery({
-    ...getMonitorsOptions({ query: { limit: 100 } }),
-    enabled: type !== "group",
-  });
-  const groups = validParentGroups(data?.data ?? [], { excludeId: monitor?.data?.id });
+  const { data } = useQuery(getMonitorsOptions({ query: { limit: 100 } }));
+  const all = data?.data ?? [];
+  const groups = validParentGroups(all, { excludeId: monitor?.data?.id });
 
-  if (type === "group" || groups.length === 0) return null;
+  if (groups.length === 0) return null;
 
   return (
     <FormField
@@ -59,7 +57,7 @@ const ParentGroup = () => {
                 <SelectItem value={NO_PARENT}>{t("monitors.form.shared.parent.none")}</SelectItem>
                 {groups.map((group) => (
                   <SelectItem key={group.id} value={group.id!}>
-                    {group.name}
+                    {groupPathLabel(all, group)}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -667,7 +667,6 @@
   "monitors": {
     "card": {
       "check_interval": "檢查間隔：",
-      "group_not_checked": "Group, not checked",
       "loading_more": "正在載入更多..."
     },
     "empty_state": {

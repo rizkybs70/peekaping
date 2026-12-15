@@ -12,6 +12,7 @@ import {
   getMonitorsByIdStatsUptimeQueryKey,
   getMonitorsByIdTlsOptions,
   getMonitorsInfiniteQueryKey,
+  getMonitorsOptions,
   getProbesQueryKey,
   patchMonitorsByIdMutation,
   postMonitorsByIdResetMutation,
@@ -30,6 +31,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useSocketRoom } from "@/context/websocket-context";
 import { heartbeatEvent, monitorRoom } from "@/lib/socket-rooms";
 import Layout from "@/layout";
@@ -60,6 +62,7 @@ import { formatMonitorTarget } from "../monitor-types/registry";
 import { monitorTypeDisabledReason } from "../monitor-types/disabled";
 import { parseMonitorConfig } from "../monitor-types/monitor-target";
 import StaleMarker from "../components/stale-marker";
+import { monitorGroupPath } from "../monitors-tree";
 import { getMonitorStatusView } from "../components/monitor-status";
 import { currentStatus, hasLocations, heartbeatsOfProbe, instanceToLookUp, monitorStatusOf, sortLocations } from "../locations";
 import LocationsSection from "./locations-section";
@@ -125,6 +128,8 @@ const MonitorPageContent = () => {
   const askedInstanceIds = useRef(new Set<string>());
 
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
+  // A group's members are freed rather than deleted unless this is ticked, as in Uptime Kuma
+  const [deleteChildren, setDeleteChildren] = useState(false);
   const [showConfirmPause, setShowConfirmPause] = useState(false);
   const [showConfirmReset, setShowConfirmReset] = useState(false);
 
@@ -265,7 +270,7 @@ const MonitorPageContent = () => {
       },
     }),
     staleTime: 0,
-    enabled: !!id && !isGroup,
+    enabled: !!id,
     refetchOnMount: true,
   });
 
@@ -293,9 +298,18 @@ const MonitorPageContent = () => {
           monitor?.location_rule ?? "any",
           monitor?.location_threshold
         )
-      : isGroup
-        ? monitor?.status
-        : lastHeartbeat?.status
+      : lastHeartbeat?.status ?? (isGroup ? monitor?.status : undefined)
+  );
+
+  // The groups above this monitor, outermost first: the page shows them as a breadcrumb. A monitor
+  // that belongs to no group asks for nothing.
+  const { data: allMonitors } = useQuery({
+    ...getMonitorsOptions({ query: { limit: 100 } }),
+    enabled: !!monitor?.parent_id,
+  });
+  const groupPath = useMemo(
+    () => (monitor?.parent_id ? monitorGroupPath(allMonitors?.data ?? [], monitor.id ?? "") : []),
+    [allMonitors, monitor?.id, monitor?.parent_id]
   );
 
   const { data: stats, refetch: refetchUptimeStats } = useQuery({
@@ -471,6 +485,11 @@ const MonitorPageContent = () => {
       <div>
         <BackButton to="/monitors" />
         <div className="pl-4">
+          {groupPath.length > 0 && (
+            <div className="text-sm text-muted-foreground" data-testid="monitor-group-breadcrumb">
+              {groupPath.join(" / ")}
+            </div>
+          )}
           <span className="text-sm text-muted-foreground mr-2">
             {monitor?.type}
             {monitorTarget ? ` ${t("monitors.view.monitor_for")}` : null}
@@ -505,50 +524,49 @@ const MonitorPageContent = () => {
 
         <div className="mt-4 mb-4">
           <div className="inline-flex border rounded-md overflow-hidden">
-            {/* A group is never checked and has no heartbeats: pause and reset do nothing for it */}
-            {!isGroup && (
-              <Button
-                variant="ghost"
-                className="rounded-none border-r"
-                disabled={pauseMutation.isPending || typeDisabled}
-                title={typeDisabledReason}
-                data-testid="monitor-pause-toggle"
-                onClick={() => {
-                  if (monitor?.active) {
-                    setShowConfirmPause(true);
-                  } else {
-                    pauseMutation.mutate({
-                      path: {
-                        id: id!,
-                      },
-                      body: {
-                        active: !monitor?.active,
-                      },
-                    });
-                  }
-                }}
-              >
-                {pausable ? (
-                  <>
-                    {pauseMutation.isPending ? (
-                      <Loader2 className="animate-spin" />
-                    ) : (
-                      <Pause />
-                    )}
-                    {t("monitors.view.buttons.pause")}
-                  </>
-                ) : (
-                  <>
-                    {pauseMutation.isPending ? (
-                      <Loader2 className="animate-spin" />
-                    ) : (
-                      <PlayIcon />
-                    )}
-                    {t("monitors.view.buttons.resume")}
-                  </>
-                )}
-              </Button>
-            )}
+            {/* A group is checked like any other monitor, so its check can be paused: pausing it
+                stops its own check, as in Uptime Kuma, and leaves the monitors it holds alone */}
+            <Button
+              variant="ghost"
+              className="rounded-none border-r"
+              disabled={pauseMutation.isPending || typeDisabled}
+              title={typeDisabledReason}
+              data-testid="monitor-pause-toggle"
+              onClick={() => {
+                if (monitor?.active) {
+                  setShowConfirmPause(true);
+                } else {
+                  pauseMutation.mutate({
+                    path: {
+                      id: id!,
+                    },
+                    body: {
+                      active: !monitor?.active,
+                    },
+                  });
+                }
+              }}
+            >
+              {pausable ? (
+                <>
+                  {pauseMutation.isPending ? (
+                    <Loader2 className="animate-spin" />
+                  ) : (
+                    <Pause />
+                  )}
+                  {t("monitors.view.buttons.pause")}
+                </>
+              ) : (
+                <>
+                  {pauseMutation.isPending ? (
+                    <Loader2 className="animate-spin" />
+                  ) : (
+                    <PlayIcon />
+                  )}
+                  {t("monitors.view.buttons.resume")}
+                </>
+              )}
+            </Button>
             <Button
               variant="ghost"
               className="rounded-none border-r"
@@ -573,21 +591,19 @@ const MonitorPageContent = () => {
               <Copy />
               {t("monitors.view.buttons.clone")}
             </Button>
-            {!isGroup && (
-              <Button
-                variant="destructive"
-                className="rounded-none border-r"
-                disabled={resetMutation.isPending}
-                onClick={() => setShowConfirmReset(true)}
-              >
-                {resetMutation.isPending ? (
-                  <Loader2 className="animate-spin" />
-                ) : (
-                  <RotateCcw />
-                )}
-                {t("monitors.view.buttons.reset_data")}
-              </Button>
-            )}
+            <Button
+              variant="destructive"
+              className="rounded-none border-r"
+              disabled={resetMutation.isPending}
+              onClick={() => setShowConfirmReset(true)}
+            >
+              {resetMutation.isPending ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <RotateCcw />
+              )}
+              {t("monitors.view.buttons.reset_data")}
+            </Button>
             <Button
               variant="destructive"
               className="rounded-none"
@@ -635,7 +651,7 @@ const MonitorPageContent = () => {
               {running && lastImportantHeartbeatDuration > 0 && (
                 <div className="text-sm text-gray-400">{lihText}</div>
               )}
-              {running && !isGroup && (
+              {running && (
                 <StaleMarker
                   staleSince={monitor?.stale_since}
                   lastHeartbeatTime={lastHeartbeat?.time}
@@ -728,20 +744,17 @@ const MonitorPageContent = () => {
               ) : (
                 <>
                   <div className="text-white font-semibold">{t("monitors.view.live_status")}</div>
-                  {isGroup ? (
+                  {isGroup && (
                     <p className="text-sm text-gray-400" data-testid="monitor-group-note">
                       {t("monitors.view.group.description")}
                     </p>
-                  ) : (
-                    <BarHistory data={heartbeatData} instanceHostnames={instanceHostnames} />
                   )}
+                  <BarHistory data={heartbeatData} instanceHostnames={instanceHostnames} />
                 </>
               )}
-              {!isGroup && (
-                <div className="text-sm text-gray-400">
-                  {t("monitors.view.check_every")} {monitor?.interval} {t("monitors.view.seconds")}
-                </div>
-              )}
+              <div className="text-sm text-gray-400">
+                {t("monitors.view.check_every")} {monitor?.interval} {t("monitors.view.seconds")}
+              </div>
             </Card>
           </div>
         </div>
@@ -792,6 +805,15 @@ const MonitorPageContent = () => {
               {t("monitors.view.dialogs.delete.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {isGroup && (
+            <label className="flex items-start gap-2 text-sm" data-testid="delete-children-option">
+              <Checkbox
+                checked={deleteChildren}
+                onCheckedChange={(checked) => setDeleteChildren(checked === true)}
+              />
+              <span>{t("monitors.view.dialogs.delete.delete_children")}</span>
+            </label>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => setShowConfirmDelete(false)}>
               {t("common.cancel")}
@@ -801,6 +823,9 @@ const MonitorPageContent = () => {
                 deleteMutation.mutate({
                   path: {
                     id: id!,
+                  },
+                  query: {
+                    delete_children: deleteChildren,
                   },
                 })
               }

@@ -59,6 +59,9 @@ const MonitorsPage = () => {
   const [search, setSearch] = useState(getParam("search") || "");
   const debouncedSearch = useDebounce(search, 400);
 
+  // The groups whose members are shown: a group with members starts folded, as in Uptime Kuma
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
   const [activeFilter, setActiveFilter] = useState<
     "all" | "active" | "inactive"
   >((getParam("active") as "all" | "active" | "inactive") || "all");
@@ -147,8 +150,19 @@ const MonitorsPage = () => {
   // No more client-side filtering needed since API now supports tag filtering
   const monitors = allMonitors;
 
-  // Each group's members sit directly under it, indented
-  const rows = useMemo(() => orderMonitorsForList(monitors), [monitors]);
+  // Each group's members sit directly under it, indented, and a group with members starts folded
+  const rows = useMemo(() => orderMonitorsForList(monitors, expanded), [monitors, expanded]);
+
+  const toggleGroup = (id: string) =>
+    setExpanded((open) => {
+      const next = new Set(open);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
 
   // Joined again after a reconnect (PP-205), and not left while the list stays mounted
   const handleHeartbeat = (newHeartbeat: HeartbeatModel) => {
@@ -392,11 +406,14 @@ const MonitorsPage = () => {
         )}
 
         {/* Monitors list */}
-        {rows.map(({ monitor, depth }) => (
+        {rows.map(({ monitor, depth, childCount, expanded: isOpen }) => (
           <MonitorCard
             key={monitor.id}
             monitor={monitor}
-            member={depth > 0}
+            depth={depth}
+            childCount={childCount}
+            expanded={isOpen}
+            onToggleGroup={toggleGroup}
             probes={hasRemoteProbe ? monitorProbes(monitor.probe_ids) : undefined}
             unsupportedProbeIds={hasRemoteProbe ? unsupportedProbeIds(monitor) : undefined}
           />

@@ -667,7 +667,6 @@
   "monitors": {
     "card": {
       "check_interval": "Intervalle de vérification:",
-      "group_not_checked": "Group, not checked",
       "loading_more": "Chargement en cours..."
     },
     "empty_state": {
