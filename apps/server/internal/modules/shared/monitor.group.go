@@ -1,48 +1,87 @@
 package shared
 
-// MonitorTypeGroup is the type of a group monitor. A group is a monitor that is never checked: it
-// has no config, no probe and no heartbeat of its own, and it is left out of the scheduler. It
-// exists to hold other monitors, and its status is what its members add up to (see GroupStatusOf).
+import "strings"
+
+// MonitorTypeGroup is the type of a group monitor. A group is a monitor whose check reads the last
+// heartbeats of the monitors that belong to it: it runs on its own interval like any other monitor
+// and stores its own heartbeats. Its status is what its members add up to (see GroupRollup), read
+// the way Uptime Kuma reads a group.
 const MonitorTypeGroup = "group"
 
-// GroupStatusOf is the status a group has, given the statuses of the members that count. A group
-// counts its active members only: a paused member says nothing about the group, and a group with
-// no active member is Pending, because there is nothing to judge it on.
+// GroupChildStatus is one member of a group as the rollup reads it: the monitor's id and name,
+// whether it is active, and the status of its last heartbeat. A member that has never been checked
+// has no heartbeat, which HasBeat reports.
+type GroupChildStatus struct {
+	ID      string
+	Name    string
+	Active  bool
+	HasBeat bool
+	Status  MonitorStatus
+}
+
+// GroupRollup is the status and the message a group's check reports, given its members. It follows
+// Uptime Kuma's group check (server/monitor-types/group.js) exactly:
 //
-// The statuses add up the way they do in Uptime Kuma, so that a group is read the same way in both:
-// one member Down is enough to take the group Down, a member under maintenance makes the group
-// maintenance when nothing is Down or Pending, and a member that has not been checked yet
-// (Pending) keeps the group Pending until it is.
-func GroupStatusOf(memberStatuses []MonitorStatus) MonitorStatus {
-	up := true
-	pending := false
-	maintenance := false
+//   - A group with no members at all is Pending, "Group empty".
+//   - A paused member says nothing about the group: it is skipped. A group whose members are all
+//     paused is Up, "All children up and running", not Pending.
+//   - Of the members that count, only Down and Pending are read: a member under Maintenance counts
+//     as up, so a group is never Pending or Down because of a maintenance window of one of its
+//     members.
+//   - Down beats Pending and Up; Pending beats Up; Up is where a group starts.
+//   - The message names the members that are down, and the ones that are pending, in the order they
+//     are given. A member with no name is named by its id, as "#<id>".
+func GroupRollup(children []GroupChildStatus) (MonitorStatus, string) {
+	if len(children) == 0 {
+		return MonitorStatusPending, "Group empty"
+	}
 
-	for _, status := range memberStatuses {
-		switch status {
+	worst := MonitorStatusUp
+	var down, pending []string
+
+	for _, child := range children {
+		if !child.Active {
+			// Ignore inactive (=paused) children
+			continue
+		}
+
+		label := child.Name
+		if label == "" {
+			label = "#" + child.ID
+		}
+
+		if !child.HasBeat {
+			// A member that has never been checked keeps the group Pending, unless something is
+			// already Down
+			if worst == MonitorStatusUp {
+				worst = MonitorStatusPending
+			}
+			pending = append(pending, label)
+			continue
+		}
+
+		switch child.Status {
 		case MonitorStatusDown:
-			return MonitorStatusDown
+			worst = MonitorStatusDown
+			down = append(down, label)
 		case MonitorStatusPending:
-			pending = true
-			up = false
-		case MonitorStatusMaintenance:
-			maintenance = true
-			up = false
+			if worst != MonitorStatusDown {
+				worst = MonitorStatusPending
+			}
+			pending = append(pending, label)
 		}
 	}
 
-	switch {
-	case pending:
-		return MonitorStatusPending
-	case maintenance:
-		return MonitorStatusMaintenance
-	case up && len(memberStatuses) > 0:
-		return MonitorStatusUp
-	default:
-		// No active member: a group with nothing in it is Pending, not Up
-		if len(memberStatuses) == 0 {
-			return MonitorStatusPending
-		}
-		return MonitorStatusPending
+	switch worst {
+	case MonitorStatusUp:
+		return MonitorStatusUp, "All children up and running"
+	case MonitorStatusPending:
+		return MonitorStatusPending, "Pending child monitors: " + strings.Join(pending, ", ")
 	}
+
+	message := "Child monitors down: " + strings.Join(down, ", ")
+	if len(pending) > 0 {
+		message += "; pending: " + strings.Join(pending, ", ")
+	}
+	return MonitorStatusDown, message
 }

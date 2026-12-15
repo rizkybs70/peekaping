@@ -81,32 +81,16 @@ type MonitorRepository interface {
 	// of a suspended workspace has nothing stored and nothing judged: shared.ErrWorkspaceSuspended. So does
 	// a monitor of a disabled type: shared.ErrMonitorTypeDisabled.
 	RecordLocationAnyWorkspace(ctx context.Context, monitorID string, state shared.LocationState, judge func(shared.LocationJudgement) *shared.MonitorStatus) error
-	// RollupGroupStatusAnyWorkspace recomputes the status of the group the monitor belongs to from
-	// its active members, and stores it when it differs, returning the change. It returns nil when
-	// the monitor is gone, has no parent (a group itself has none, so a group can't recurse), or
-	// when the group's status didn't change. The read and the write are one transaction.
-	RollupGroupStatusAnyWorkspace(ctx context.Context, memberID string) (*GroupRollup, error)
-	// RollupGroupByID recomputes the status of the group with this id, in the workspace, from its
-	// active members, and stores it when it differs, returning the change. It is what a write that
-	// moved a member in or out of a group calls, so that a group counts its members as they are now
-	// rather than as they were when one of them last changed status. It returns nil for a group
-	// that is gone, isn't a group, or whose status didn't change. It is ErrMonitorNotFound for a
-	// group of another workspace.
-	RollupGroupByID(ctx context.Context, workspaceID workspace.ID, groupID string) (*GroupRollup, error)
 	// FreeGroupMembers clears the parent of a group's members, so that deleting the group leaves
 	// them as top-level monitors rather than members of a group that is gone.
 	FreeGroupMembers(ctx context.Context, workspaceID workspace.ID, groupID string) error
+	// GroupChildren returns the members of a group monitor with the status of each one's last
+	// heartbeat, in the order they were created: what the group's own check adds up. A member that
+	// has never been checked is returned with HasBeat false. The members of another workspace's
+	// group are not read.
+	GroupChildren(ctx context.Context, workspaceID workspace.ID, groupID string) ([]shared.GroupChildStatus, error)
 	// ResetLocations forgets where the monitor stood: its probes' rows lose their state and the
 	// monitor loses its recorded status, so that its next result is its first. It is
 	// ErrMonitorNotFound for a monitor of another workspace.
 	ResetLocations(ctx context.Context, workspaceID workspace.ID, monitorID string) error
-}
-
-// GroupRollup is what rolling a member's status up to its group changed: the group's id, the status
-// it had, and the status it has now. A repository returns it only when the rollup changed the
-// group's stored status, so a caller publishes an event only for a real change.
-type GroupRollup struct {
-	GroupID  string
-	Previous shared.MonitorStatus
-	Status   shared.MonitorStatus
 }

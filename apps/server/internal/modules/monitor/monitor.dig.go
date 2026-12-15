@@ -1,6 +1,8 @@
 package monitor
 
 import (
+	"context"
+
 	"peekaping/internal/config"
 	"peekaping/internal/dbtx"
 	"peekaping/internal/limits"
@@ -9,7 +11,9 @@ import (
 	"peekaping/internal/modules/heartbeat"
 	"peekaping/internal/modules/monitor_notification"
 	"peekaping/internal/modules/monitor_tag"
+	"peekaping/internal/modules/shared"
 	"peekaping/internal/modules/stats"
+	"peekaping/internal/modules/workspace"
 	"peekaping/internal/utils"
 
 	"go.uber.org/dig"
@@ -20,7 +24,8 @@ func RegisterDependencies(container *dig.Container) error {
 	// The dbtx.Transactor is provided here, beside the repository, so that it resolves wherever the
 	// monitor service does: it writes a monitor and its links in one transaction
 	return utils.Provide(container, provideSQLRepository, dbtx.NewSQLTransactor,
-		provideMonitorService, NewMonitorController, NewMonitorRoute, NewMonitorEventListener)
+		provideMonitorService, NewMonitorController, NewMonitorRoute, NewMonitorEventListener,
+		provideGroupChildrenReader)
 }
 
 // serviceParams are what NewMonitorService takes
@@ -43,6 +48,22 @@ type serviceParams struct {
 	Config *config.Config `optional:"true"`
 	// Limits are the workspaces' limits, from package limits. A container without them has none.
 	Limits limits.Source `optional:"true"`
+}
+
+// provideGroupChildrenReader is what the group executor reads a group's members with. A group's
+// check runs in this process, since a group is never assigned to a probe, so the reader is this
+// process's monitor store.
+func provideGroupChildrenReader(repository MonitorRepository) executor.GroupChildrenReader {
+	return groupChildrenReader{repository: repository}
+}
+
+// groupChildrenReader reads a group's members for the group executor, from the monitor repository
+type groupChildrenReader struct {
+	repository MonitorRepository
+}
+
+func (r groupChildrenReader) GroupChildren(ctx context.Context, workspaceID string, groupID string) ([]shared.GroupChildStatus, error) {
+	return r.repository.GroupChildren(ctx, workspace.ID(workspaceID), groupID)
 }
 
 func provideMonitorService(p serviceParams) Service {
