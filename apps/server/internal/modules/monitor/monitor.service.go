@@ -66,6 +66,14 @@ type Service interface {
 	// UpdatePartialAnyWorkspace is UpdatePartial for a background job that knows the monitor by its
 	// id alone, such as the one that stores a status change
 	UpdatePartialAnyWorkspace(ctx context.Context, id string, monitor *PartialUpdateDto, noPublish bool) (*Model, error)
+	// RollupGroupStatusAnyWorkspace recomputes the status of a monitor's group from its active
+	// members, stores it when it changed, and returns the change so the caller can publish it. It
+	// returns nil when the monitor has no group, or when the group's status didn't change.
+	RollupGroupStatusAnyWorkspace(ctx context.Context, memberID string) (*GroupRollup, error)
+	// RollupGroupByID recomputes a group's status from its active members, for a write that added,
+	// moved or removed one of them. Nil when the group is gone, isn't a group, or its status
+	// didn't change.
+	RollupGroupByID(ctx context.Context, workspaceID workspace.ID, groupID string) (*GroupRollup, error)
 	Delete(ctx context.Context, workspaceID workspace.ID, id string) error
 	ValidateMonitorConfig(monitorType string, configJSON string) error
 	// MinCheckInterval is the smallest interval and retry interval, in seconds, that a write to the
@@ -391,6 +399,12 @@ func (mr *MonitorServiceImpl) Create(ctx context.Context, workspaceID workspace.
 	// Emit monitor created event
 	mr.publishMonitor(ctx, events.MonitorCreated, createdModel)
 
+	// A monitor created inside a group changes what that group adds up to, even before the new
+	// member's first check runs
+	if createdModel.ParentID != nil {
+		mr.rollUpMembershipChange(ctx, workspaceID, createdModel.ParentID)
+	}
+
 	return createdModel, nil
 }
 
@@ -412,8 +426,18 @@ func (mr *MonitorServiceImpl) CreateWithoutEvent(ctx context.Context, workspaceI
 	if createModel.Type == "push" && createModel.PushToken == "" {
 		createModel.PushToken = pushTokenFromConfig(createModel.Config)
 	}
-	if err := mr.chooseCreateProbes(ctx, monitorCreateDto, createModel, workspaceLimits); err != nil {
+	// The group the monitor belongs to, checked: it must exist in this workspace, be a group, and
+	// have no parent of its own (groups don't nest). A group has no parent itself.
+	parent, err := mr.resolveParent(ctx, workspaceID, "", createModel.Type, monitorCreateDto.ParentID, nil)
+	if err != nil {
 		return nil, err
+	}
+	createModel.ParentID = parent
+	// A group is never checked: it takes no probe, and there is no config to check it against
+	if createModel.Type != shared.MonitorTypeGroup {
+		if err := mr.chooseCreateProbes(ctx, monitorCreateDto, createModel, workspaceLimits); err != nil {
+			return nil, err
+		}
 	}
 
 	// The monitor and its links are stored together or not at all, and the event comes after
@@ -453,6 +477,40 @@ func newCreateModel(workspaceID workspace.ID, monitorCreateDto *CreateUpdateDto)
 		LocationRule:      locationRuleOrAny(monitorCreateDto.LocationRule),
 		LocationThreshold: monitorCreateDto.LocationThreshold,
 	}
+}
+
+// resolveParent is the group a write leaves a monitor in, checked. A group has no parent: groups
+// don't nest. Any other parent must exist in the monitor's workspace, be a group, and have no
+// parent of its own, and a monitor is never its own parent. An absent parent keeps the monitor
+// where it is (currentParent), which on a create is top-level.
+func (mr *MonitorServiceImpl) resolveParent(ctx context.Context, workspaceID workspace.ID, selfID, monitorType string, wanted, currentParent *string) (*string, error) {
+	if monitorType == shared.MonitorTypeGroup {
+		if wanted != nil {
+			return nil, &InvalidParentError{Err: errors.New("a group monitor can't have a parent: groups don't nest")}
+		}
+		return nil, nil
+	}
+	if wanted == nil {
+		return currentParent, nil
+	}
+	parentID := *wanted
+	if selfID != "" && parentID == selfID {
+		return nil, &InvalidParentError{Err: errors.New("a monitor can't be its own parent")}
+	}
+	parent, err := mr.FindByID(ctx, workspaceID, parentID)
+	if err != nil {
+		return nil, fmt.Errorf("find the parent: %w", err)
+	}
+	if parent == nil {
+		return nil, &InvalidParentError{Err: fmt.Errorf("parent %q doesn't exist in this workspace", parentID)}
+	}
+	if parent.Type != shared.MonitorTypeGroup {
+		return nil, &InvalidParentError{Err: fmt.Errorf("parent %q isn't a group: only a group monitor can hold members", parentID)}
+	}
+	if parent.ParentID != nil {
+		return nil, &InvalidParentError{Err: errors.New("a group can't be a member of another group: groups don't nest")}
+	}
+	return &parentID, nil
 }
 
 // chooseCreateProbes checks the probes a create asks for, or gives the monitor the default ones, and
@@ -666,18 +724,29 @@ func (mr *MonitorServiceImpl) storeFullUpdate(ctx context.Context, workspaceID w
 	if err := mr.replaceLinks(ctx, id, monitor.NotificationIds, monitor.TagIds); err != nil {
 		return nil, err
 	}
+	// The monitor may have left one group and joined another, and both add up differently now
+	mr.rollUpMembershipChange(ctx, workspaceID, current.ParentID, model.ParentID)
 	return mr.findInWorkspace(ctx, workspaceID, id)
 }
 
-// validateFullShape checks the probes and the location rule against the monitor as it will be, and
-// sets the rule the update writes
+// validateFullShape checks the group, the probes and the location rule against the monitor as it
+// will be, and sets the rule the update writes
 func (mr *MonitorServiceImpl) validateFullShape(ctx context.Context, current *Model, monitor *CreateUpdateDto, model *Model) error {
+	parent, err := mr.resolveParent(ctx, current.WorkspaceID, current.ID, model.Type, monitor.ParentID, current.ParentID)
+	if err != nil {
+		return err
+	}
+	model.ParentID = parent
+	// A group is never checked: it runs on no probe, and its old probe rows go
+	if model.Type == shared.MonitorTypeGroup {
+		model.ProbeIDs = []string{}
+		return nil
+	}
 	if err := mr.validateFullProbes(ctx, current, monitor); err != nil {
 		return err
 	}
 	// The rule is checked against the probes the monitor will have, and a request without one
 	// keeps the monitor's
-	var err error
 	model.LocationRule, model.LocationThreshold, err = validateFullLocationRule(current, monitor)
 	return err
 }
@@ -728,6 +797,51 @@ func (mr *MonitorServiceImpl) UpdatePartial(ctx context.Context, workspaceID wor
 
 func (mr *MonitorServiceImpl) UpdatePartialAnyWorkspace(ctx context.Context, id string, monitor *PartialUpdateDto, noPublish bool) (*Model, error) {
 	return mr.updatePartial(ctx, nil, id, monitor, noPublish)
+}
+
+// RollupGroupStatusAnyWorkspace rolls a monitor's status up to its group. It is what the monitor
+// event listener calls after it stores a status change, so that a group follows its members.
+func (mr *MonitorServiceImpl) RollupGroupStatusAnyWorkspace(ctx context.Context, memberID string) (*GroupRollup, error) {
+	rollup, err := mr.monitorRepository.RollupGroupStatusAnyWorkspace(ctx, memberID)
+	mr.publishGroupRollup(ctx, rollup)
+	return rollup, err
+}
+
+// RollupGroupByID is RollupGroupStatusAnyWorkspace for a write that moved a member in or out of a
+// group, so that the group counts its members as they are right after the write rather than as
+// they were when one of them last changed status.
+func (mr *MonitorServiceImpl) RollupGroupByID(ctx context.Context, workspaceID workspace.ID, groupID string) (*GroupRollup, error) {
+	rollup, err := mr.monitorRepository.RollupGroupByID(ctx, workspaceID, groupID)
+	mr.publishGroupRollup(ctx, rollup)
+	return rollup, err
+}
+
+// publishGroupRollup tells a group's subscribers that it followed its members. It is the same event
+// a monitor's own status change publishes, so the websocket and anything else that watches monitors
+// sees the group change without knowing groups exist. The write already happened, so a failure here
+// is logged and not returned.
+func (mr *MonitorServiceImpl) publishGroupRollup(ctx context.Context, rollup *GroupRollup) {
+	if rollup == nil {
+		return
+	}
+	changed := heartbeat.Model{MonitorID: rollup.GroupID, Status: rollup.Status}
+	if err := events.Publish(ctx, mr.eventBus, events.MonitorStatusChanged, changed); err != nil {
+		mr.logger.Errorw("Failed to publish the status change of a group", "monitor_id", rollup.GroupID, "error", err)
+	}
+}
+
+// rollUpMembershipChange recomputes the group a monitor left and the one it joined, after a write
+// that changed its membership. Both are named by id: the monitor's own rollup follows the parent it
+// has now, which is the group it joined.
+func (mr *MonitorServiceImpl) rollUpMembershipChange(ctx context.Context, workspaceID workspace.ID, groupIDs ...*string) {
+	for _, groupID := range groupIDs {
+		if groupID == nil {
+			continue
+		}
+		if _, err := mr.RollupGroupByID(ctx, workspaceID, *groupID); err != nil {
+			mr.logger.Errorw("Failed to roll a group up after a membership change", "monitor_id", *groupID, "error", err)
+		}
+	}
 }
 
 // find reads the monitor in the workspace, or across workspaces when there is none. A monitor of
@@ -927,11 +1041,20 @@ func (mr *MonitorServiceImpl) requirePartialWithinLimits(ctx context.Context, cu
 	return nil
 }
 
-// validatePartialShape checks the timeout, the probes and the location rule against the monitor as
-// it will be, and sets the rule the update writes
+// validatePartialShape checks the timeout, the group, the probes and the location rule against the
+// monitor as it will be, and sets the rule the update writes
 func (mr *MonitorServiceImpl) validatePartialShape(ctx context.Context, current *Model, monitor *PartialUpdateDto, model *UpdateModel) error {
 	if err := validatePartialTimeout(current, monitor); err != nil {
 		return err
+	}
+	monitorType := current.Type
+	if monitor.Type != nil {
+		monitorType = *monitor.Type
+	}
+	// A group is never checked: it runs on no probe, and its old probe rows go
+	if monitorType == shared.MonitorTypeGroup {
+		model.ProbeIDs = []string{}
+		return nil
 	}
 	if err := mr.validatePartialProbes(ctx, current, monitor); err != nil {
 		return err
@@ -1029,6 +1152,9 @@ func validatePartialTimeout(current *Model, update *PartialUpdateDto) error {
 }
 
 func (mr *MonitorServiceImpl) Delete(ctx context.Context, workspaceID workspace.ID, id string) error {
+	// A member that goes leaves its group with something else to add up, so the group is named
+	// outside the transaction and rolled up after it commits
+	var leftGroup *string
 	// The monitor goes with its links, heartbeats and stats, or stays with all of them
 	err := mr.transactor.WithTx(ctx, func(ctx context.Context) error {
 		current, err := mr.FindByID(ctx, workspaceID, id)
@@ -1037,6 +1163,14 @@ func (mr *MonitorServiceImpl) Delete(ctx context.Context, workspaceID workspace.
 		}
 		if current == nil {
 			return fmt.Errorf("%w: monitor %s", ErrMonitorNotFound, id)
+		}
+		leftGroup = current.ParentID
+		// A group's members are not deleted with it: they become top-level monitors, rather than
+		// members of a group that is gone
+		if current.Type == shared.MonitorTypeGroup {
+			if err := mr.monitorRepository.FreeGroupMembers(ctx, workspaceID, id); err != nil {
+				return fmt.Errorf("free the group's members: %w", err)
+			}
 		}
 		if err := mr.heartbeatService.DeleteByMonitorID(ctx, id); err != nil {
 			return fmt.Errorf("delete heartbeats: %w", err)
@@ -1063,6 +1197,8 @@ func (mr *MonitorServiceImpl) Delete(ctx context.Context, workspaceID workspace.
 	if err := events.Publish(ctx, mr.eventBus, events.MonitorDeleted, id); err != nil {
 		mr.logger.Errorw("Failed to publish monitor deleted event", "monitor_id", id, "error", err)
 	}
+
+	mr.rollUpMembershipChange(ctx, workspaceID, leftGroup)
 
 	return nil
 }
@@ -1231,6 +1367,10 @@ func (mr *MonitorServiceImpl) ValidateMonitorConfig(
 	monitorType string,
 	configJSON string,
 ) error {
+	// A group is never checked, so it has no config to validate
+	if monitorType == shared.MonitorTypeGroup {
+		return nil
+	}
 	if mr.executorRegistry == nil {
 		return fmt.Errorf("executor registry not available")
 	}

@@ -13,6 +13,7 @@ import (
 type CreateUpdateDto struct {
 	Type            string   `json:"type" validate:"required" example:"http"`
 	Name            string   `json:"name" validate:"required,min=3" example:"My Monitor"`
+	ParentID        *string  `json:"parent_id" nullable:"true" doc:"The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace; a group has no parent of its own, so groups do not nest. Omitted on create, the monitor is top-level; omitted on update, the monitor keeps its group." example:"6830ad485361f19c598d6d90"`
 	Interval        int      `json:"interval" validate:"min=20" example:"60"`
 	MaxRetries      int      `json:"max_retries" validate:"min=0" example:"3"`
 	RetryInterval   int      `json:"retry_interval" validate:"min=20" example:"60"`

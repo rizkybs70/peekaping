@@ -71,4 +71,11 @@ func (l *MonitorEventListener) handleMonitorStatusChanged(ctx context.Context, h
 	}
 
 	l.logger.Infof("Successfully updated monitor %s status from %d to %d", monitorID, currentMonitor.Status, newStatus)
+
+	// Roll the change up to the monitor's group, if it has one: the group follows its members, and
+	// the service publishes the group's own change as it does for any monitor. A group has no
+	// parent, so rolling a group up returns nothing and the event stops: this cannot recurse.
+	if _, err := l.monitorService.RollupGroupStatusAnyWorkspace(ctx, monitorID); err != nil {
+		l.logger.Errorf("Failed to roll the status of monitor %s up to its group: %v", monitorID, err)
+	}
 }

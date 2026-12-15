@@ -128,6 +128,27 @@ func (m *MockMonitorRepository) UpdatePartialAnyWorkspace(ctx context.Context, i
 	return args.Error(0)
 }
 
+func (m *MockMonitorRepository) RollupGroupStatusAnyWorkspace(ctx context.Context, memberID string) (*GroupRollup, error) {
+	args := m.Called(ctx, memberID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*GroupRollup), args.Error(1)
+}
+
+func (m *MockMonitorRepository) RollupGroupByID(ctx context.Context, workspaceID workspace.ID, groupID string) (*GroupRollup, error) {
+	args := m.Called(ctx, workspaceID, groupID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*GroupRollup), args.Error(1)
+}
+
+func (m *MockMonitorRepository) FreeGroupMembers(ctx context.Context, workspaceID workspace.ID, groupID string) error {
+	args := m.Called(ctx, workspaceID, groupID)
+	return args.Error(0)
+}
+
 func (m *MockMonitorRepository) Delete(ctx context.Context, workspaceID workspace.ID, id string) error {
 	args := m.Called(ctx, workspaceID, id)
 	return args.Error(0)

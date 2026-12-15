@@ -75,6 +75,12 @@ type Monitor struct {
 	// connection type: http, tcp, ping, etc
 	Type string `json:"type" validate:"required" example:"http"`
 
+	// ParentID is the group this monitor belongs to, nil for a top-level monitor. A group is a
+	// monitor of type group: it is never checked, it has no heartbeat of its own, and its status is
+	// what its members add up to (see MonitorTypeGroup). A monitor's parent is a group in the same
+	// workspace, and a group has no parent of its own: groups do not nest.
+	ParentID *string `json:"parent_id" nullable:"true" doc:"The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace, and a group has no parent of its own." example:"6830ad485361f19c598d6d90"`
+
 	// monitor name
 	Name string `json:"name" example:"Monitor"`
 

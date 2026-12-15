@@ -7,6 +7,7 @@ User-Agent: Peekaping-Webhook/<version>
   "monitor": {
     "id": "probe-1",
     "type": "probe",
+    "parent_id": null,
     "name": "Probe Frankfurt",
     "interval": 0,
     "timeout": 0,

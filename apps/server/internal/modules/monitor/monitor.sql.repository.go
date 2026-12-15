@@ -27,14 +27,16 @@ type sqlModel struct {
 
 	ID string `bun:"id,pk"`
 	// WorkspaceID is set when the monitor is created and never changes
-	WorkspaceID    string `bun:"workspace_id,notnull"`
-	Type           string `bun:"type,notnull"`
-	Name           string `bun:"name,notnull"`
-	Interval       int    `bun:"interval,notnull"`
-	Timeout        int    `bun:"timeout,notnull"`
-	MaxRetries     int    `bun:"max_retries,notnull"`
-	RetryInterval  int    `bun:"retry_interval,notnull"`
-	ResendInterval int    `bun:"resend_interval,notnull"`
+	WorkspaceID string `bun:"workspace_id,notnull"`
+	Type        string `bun:"type,notnull"`
+	// ParentID is the group this monitor belongs to, NULL for a top-level monitor
+	ParentID       *string `bun:"parent_id"`
+	Name           string  `bun:"name,notnull"`
+	Interval       int     `bun:"interval,notnull"`
+	Timeout        int     `bun:"timeout,notnull"`
+	MaxRetries     int     `bun:"max_retries,notnull"`
+	RetryInterval  int     `bun:"retry_interval,notnull"`
+	ResendInterval int     `bun:"resend_interval,notnull"`
 	// LocationRule is any, all or at_least. LocationThreshold is set with at_least and NULL otherwise.
 	LocationRule      string               `bun:"location_rule,notnull"`
 	LocationThreshold *int                 `bun:"location_threshold"`
@@ -90,6 +92,9 @@ func inRunningWorkspace(q *bun.SelectQuery) *bun.SelectQuery {
 // workspace has more active monitors than its limit, those within the limit (PP-160)
 func (r *SQLRepositoryImpl) runnable(ctx context.Context, q *bun.SelectQuery) (*bun.SelectQuery, error) {
 	q = inRunningWorkspace(q)
+	// A group is never checked and has no heartbeat, so it is neither run nor watched for missed
+	// beats: every list that picks monitors for either goes through here
+	q = q.Where("m.type <> ?", shared.MonitorTypeGroup)
 	if len(r.disabledTypes) > 0 {
 		q = q.Where("m.type NOT IN (?)", bun.In(r.disabledTypes))
 	}
@@ -407,6 +412,7 @@ func toDomainModelFromSQL(sm *sqlModel) *Model {
 		ID:                sm.ID,
 		WorkspaceID:       workspace.ID(sm.WorkspaceID),
 		Type:              sm.Type,
+		ParentID:          sm.ParentID,
 		Name:              sm.Name,
 		Interval:          sm.Interval,
 		Timeout:           sm.Timeout,
@@ -448,6 +454,7 @@ func toSQLModel(m *Model) *sqlModel {
 		ID:                m.ID,
 		WorkspaceID:       string(m.WorkspaceID),
 		Type:              m.Type,
+		ParentID:          m.ParentID,
 		Name:              m.Name,
 		Interval:          m.Interval,
 		Timeout:           m.Timeout,
@@ -546,9 +553,10 @@ func (r *SQLRepositoryImpl) Create(ctx context.Context, workspaceID workspace.ID
 		r.overLimitCache.forget()
 	}
 
-	// A monitor without probes runs on the local one
+	// A group is never checked, so it takes no probe row at all. Any other monitor without probes
+	// runs on the local one.
 	probeIDs := monitor.ProbeIDs
-	if len(probeIDs) == 0 {
+	if monitor.Type != shared.MonitorTypeGroup && len(probeIDs) == 0 {
 		probeIDs = []string{shared.LocalProbeID}
 	}
 	if err := r.replaceProbes(ctx, sm.ID, probeIDs); err != nil {
@@ -640,6 +648,8 @@ func (r *SQLRepositoryImpl) AddProbeToAllAnyWorkspace(ctx context.Context, probe
 func assignCandidates(db bun.IDB, probeID string, supportedTypes []string) *bun.SelectQuery {
 	query := db.NewSelect().Model((*sqlModel)(nil)).
 		Where("m.type <> ?", pushType).
+		// A group is never checked, so no probe is assigned to it
+		Where("m.type <> ?", shared.MonitorTypeGroup).
 		Where("NOT EXISTS (SELECT 1 FROM monitor_probes WHERE monitor_id = m.id AND probe_id = ?)", probeID)
 	if len(supportedTypes) > 0 {
 		query = query.Where("m.type IN (?)", bun.In(supportedTypes))
@@ -906,6 +916,159 @@ func (r *SQLRepositoryImpl) ResetLocations(ctx context.Context, workspaceID work
 	})
 }
 
+// RollupGroupStatusAnyWorkspace recomputes the status of the group the monitor belongs to from its
+// active members, and stores it when it differs. It reads the member's parent, the group, and the
+// members' statuses, and writes the group, all in one transaction, so a member that changes status
+// at the same moment is either before or after this read and never in between. A monitor without a
+// parent (a group itself), or one that is gone, has nothing to roll up, which is where the listener's
+// recursion ends.
+func (r *SQLRepositoryImpl) RollupGroupStatusAnyWorkspace(ctx context.Context, memberID string) (*GroupRollup, error) {
+	var rollup *GroupRollup
+	err := dbtx.NewSQLTransactor(r.db).WithTx(ctx, func(ctx context.Context) error {
+		parentID, err := groupParentOf(ctx, dbtx.DB(ctx, r.db), memberID)
+		if err != nil || parentID == nil {
+			return err
+		}
+		rollup, err = rollUpGroup(ctx, dbtx.DB(ctx, r.db), *parentID, nil)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return rollup, nil
+}
+
+// RollupGroupByIDAnyWorkspace is RollupGroupStatusAnyWorkspace for a caller that names the group
+// rather than one of its members: a write that added, moved or removed a member.
+func (r *SQLRepositoryImpl) RollupGroupByIDAnyWorkspace(ctx context.Context, groupID string) (*GroupRollup, error) {
+	var rollup *GroupRollup
+	err := dbtx.NewSQLTransactor(r.db).WithTx(ctx, func(ctx context.Context) error {
+		var err error
+		rollup, err = rollUpGroup(ctx, dbtx.DB(ctx, r.db), groupID, nil)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return rollup, nil
+}
+
+// RollupGroupByID is RollupGroupByIDAnyWorkspace in one workspace: the group must be the
+// workspace's, so that a write that names a group of another workspace changes nothing. A group
+// that is gone, or isn't in the workspace, is ErrMonitorNotFound.
+func (r *SQLRepositoryImpl) RollupGroupByID(ctx context.Context, workspaceID workspace.ID, groupID string) (*GroupRollup, error) {
+	var rollup *GroupRollup
+	err := dbtx.NewSQLTransactor(r.db).WithTx(ctx, func(ctx context.Context) error {
+		var err error
+		rollup, err = rollUpGroup(ctx, dbtx.DB(ctx, r.db), groupID, &workspaceID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return rollup, nil
+}
+
+// rollUpGroup stores what the group's active members add up to, and is nil when that is what the
+// group already has, or when the id is gone or isn't a group. A workspace given limits it to that
+// workspace's group: another workspace's group is ErrMonitorNotFound.
+func rollUpGroup(ctx context.Context, db bun.IDB, groupID string, workspaceID *workspace.ID) (*GroupRollup, error) {
+	group, err := groupStatusOf(ctx, db, groupID, workspaceID)
+	if err != nil || group == nil {
+		return nil, err
+	}
+	members, err := activeMemberStatuses(ctx, db, groupID)
+	if err != nil {
+		return nil, err
+	}
+	status := shared.GroupStatusOf(members)
+	if status == group.Status {
+		return nil, nil
+	}
+	update := db.NewUpdate().Model((*sqlModel)(nil)).
+		Set("status = ?", int(status)).
+		Set("updated_at = ?", time.Now().UTC()).
+		Where("id = ?", groupID)
+	if workspaceID != nil {
+		update = update.Where("workspace_id = ?", string(*workspaceID))
+	}
+	if _, err := update.Exec(ctx); err != nil {
+		return nil, err
+	}
+	return &GroupRollup{GroupID: groupID, Previous: group.Status, Status: status}, nil
+}
+
+// groupParentOf is the group the monitor belongs to, nil when it has none or is gone
+func groupParentOf(ctx context.Context, db bun.IDB, memberID string) (*string, error) {
+	var member struct {
+		ParentID *string `bun:"parent_id"`
+	}
+	if err := db.NewSelect().Model((*sqlModel)(nil)).Column("parent_id").Where("id = ?", memberID).Scan(ctx, &member); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return member.ParentID, nil
+}
+
+// sqlGroupRow is a group monitor's stored status and type, read by the rollup
+type sqlGroupRow struct {
+	Status shared.MonitorStatus `bun:"status"`
+	Type   string               `bun:"type"`
+}
+
+// groupStatusOf is the group with its stored status, nil when it is gone or isn't a group. A
+// workspace given limits it to that workspace's group, and a group of another workspace is
+// ErrMonitorNotFound rather than nothing.
+func groupStatusOf(ctx context.Context, db bun.IDB, groupID string, workspaceID *workspace.ID) (*sqlGroupRow, error) {
+	query := db.NewSelect().Model((*sqlModel)(nil)).Column("status", "type").Where("id = ?", groupID)
+	if workspaceID != nil {
+		query = query.Where("workspace_id = ?", string(*workspaceID))
+	}
+	var group sqlGroupRow
+	if err := query.Scan(ctx, &group); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			if workspaceID != nil {
+				return nil, fmt.Errorf("%w: monitor %s", ErrMonitorNotFound, groupID)
+			}
+			return nil, nil
+		}
+		return nil, err
+	}
+	if group.Type != shared.MonitorTypeGroup {
+		return nil, nil
+	}
+	return &group, nil
+}
+
+// activeMemberStatuses are the statuses of the group's active members, the ones its status adds up
+func activeMemberStatuses(ctx context.Context, db bun.IDB, groupID string) ([]shared.MonitorStatus, error) {
+	var statuses []int
+	if err := db.NewSelect().Model((*sqlModel)(nil)).Column("status").
+		Where("parent_id = ?", groupID).Where("active = ?", true).
+		Scan(ctx, &statuses); err != nil {
+		return nil, err
+	}
+	members := make([]shared.MonitorStatus, len(statuses))
+	for i, status := range statuses {
+		members[i] = shared.MonitorStatus(status)
+	}
+	return members, nil
+}
+
+// FreeGroupMembers clears the parent of a group's members, so that they become top-level monitors
+// rather than members of a group that is gone.
+func (r *SQLRepositoryImpl) FreeGroupMembers(ctx context.Context, workspaceID workspace.ID, groupID string) error {
+	_, err := dbtx.DB(ctx, r.db).NewUpdate().Model((*sqlModel)(nil)).
+		Set("parent_id = ?", nil).
+		Set("updated_at = ?", time.Now().UTC()).
+		Where("parent_id = ?", groupID).
+		Where("workspace_id = ?", string(workspaceID)).
+		Exec(ctx)
+	return err
+}
+
 // requireOneRow turns a write that changed no row into ErrMonitorNotFound: the monitor doesn't
 // exist, or belongs to another workspace, and the caller can't tell which
 func requireOneRow(result sql.Result, err error, id string) error {
@@ -966,7 +1129,8 @@ func (r *SQLRepositoryImpl) toDomainModels(ctx context.Context, sms []*sqlModel)
 		}
 	}
 	for _, model := range models {
-		if len(model.ProbeIDs) == 0 {
+		// A group runs on no probe. Any other monitor without a row runs on the local one.
+		if len(model.ProbeIDs) == 0 && model.Type != shared.MonitorTypeGroup {
 			model.ProbeIDs = []string{shared.LocalProbeID}
 			model.Locations = []shared.MonitorLocation{localLocation()}
 		}
@@ -1161,6 +1325,8 @@ func (r *SQLRepositoryImpl) FindActiveByProbeAnyWorkspace(ctx context.Context, p
 		return nil, err
 	}
 	query = query.Where("m.active = ?", true)
+	// A group is never checked, whatever probe rows it is linked to: it only holds members
+	query = query.Where("m.type <> ?", shared.MonitorTypeGroup)
 	if probeID == shared.LocalProbeID {
 		// A monitor without a row runs on the local probe (see toDomainModels)
 		query = query.Where("(m.id IN (SELECT monitor_id FROM monitor_probes WHERE probe_id = ?) OR NOT EXISTS (SELECT 1 FROM monitor_probes WHERE monitor_id = m.id))", probeID)
