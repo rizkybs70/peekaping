@@ -45,24 +45,26 @@ const ParentGroup = () => {
       render={({ field }) => (
         <FormItem>
           <FormLabel>{t("monitors.form.shared.parent.label")}</FormLabel>
-          <FormControl>
-            <Select
-              value={field.value ?? NO_PARENT}
-              onValueChange={(value) => field.onChange(value === NO_PARENT ? null : value)}
-            >
+          {/* FormControl wraps SelectTrigger, not Select: the label's htmlFor reaches the trigger's id
+              only then, and the select keeps a name a test or a screen reader can find it by */}
+          <Select
+            value={field.value ?? NO_PARENT}
+            onValueChange={(value) => field.onChange(value === NO_PARENT ? null : value)}
+          >
+            <FormControl>
               <SelectTrigger>
                 <SelectValue placeholder={t("monitors.form.shared.parent.placeholder")} />
               </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_PARENT}>{t("monitors.form.shared.parent.none")}</SelectItem>
-                {groups.map((group) => (
-                  <SelectItem key={group.id} value={group.id!}>
-                    {groupPathLabel(all, group)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormControl>
+            </FormControl>
+            <SelectContent>
+              <SelectItem value={NO_PARENT}>{t("monitors.form.shared.parent.none")}</SelectItem>
+              {groups.map((group) => (
+                <SelectItem key={group.id} value={group.id!}>
+                  {groupPathLabel(all, group)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <FormDescription>{t("monitors.form.shared.parent.description")}</FormDescription>
           <FormMessage />
         </FormItem>
