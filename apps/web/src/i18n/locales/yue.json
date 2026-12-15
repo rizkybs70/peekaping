@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "檢查間隔：",
+      "group_not_checked": "Group, not checked",
       "loading_more": "載入更多..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "已選的通知頻道",
           "title": "通知頻道"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "監控會喺你揀嘅每個探針上運行，並將每個探針嘅結果當作一個位置顯示。",
           "label": "探針",
@@ -1030,7 +1037,8 @@
         "snmp": "SNMP 監控",
         "sqlserver": "Microsoft SQL Server 監控",
         "tcp": "TCP 端口監控",
-        "smtp": "SMTP 郵件伺服器監控"
+        "smtp": "SMTP 郵件伺服器監控",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "身份驗證（可選）",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "使用直連 TLS (SMTPS)",
         "use_direct_tls_description": "使用直接 TLS 連線（SMTPS）而非 STARTTLS。此設定為 465 端口所必須。若未勾選，將使用 STARTTLS（適用於 587/25 端口）。",
         "port_465_warning": "465 端口通常需要直接 TLS（SMTPS）。請啟用「使用直接 TLS（SMTPS）」以進行安全連線。"
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "即將到期",
       "for": "為",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "即時狀態",
       "locations": {
         "all": "所有位置",

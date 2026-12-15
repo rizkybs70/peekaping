@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Prüfintervall:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Lade weitere..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Ausgewählte Benachrichtigungskanäle",
           "title": "Benachrichtigungskanäle"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Der Monitor läuft auf jeder gewählten Sonde und zeigt deren Ergebnisse als Standort.",
           "label": "Sonde",
@@ -1030,7 +1037,8 @@
         "snmp": "SNMP-Monitor",
         "sqlserver": "Microsoft SQL Server-Überwachung",
         "tcp": "TCP-Port-Überwachung",
-        "smtp": "SMTP-Mailserver-Monitor"
+        "smtp": "SMTP-Mailserver-Monitor",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Authentifizierung (Optional)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Direktes TLS (SMTPS) verwenden",
         "use_direct_tls_description": "Direkte TLS-Verbindung (SMTPS) anstelle von STARTTLS verwenden. Erforderlich für Port 465. Wenn nicht aktiviert, wird STARTTLS (für Ports 587/25) verwendet.",
         "port_465_warning": "Port 465 erfordert in der Regel direktes TLS (SMTPS). Bitte aktivieren Sie 'Direktes TLS (SMTPS) verwenden' für sichere Verbindungen."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Bald ablaufend",
       "for": "für",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Live-Status",
       "locations": {
         "all": "Alle Standorte",

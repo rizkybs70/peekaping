@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Khoảng thời gian kiểm tra:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Đang tải thêm..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Kênh thông báo đã chọn",
           "title": "Kênh thông báo"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Giám sát chạy trên mọi đầu dò bạn chọn và hiển thị kết quả của từng đầu dò như một vị trí.",
           "label": "Đầu dò",
@@ -1014,6 +1021,7 @@
       "type": {
         "dns": "Giám sát DNS",
         "docker": "Hộp chứa Docker",
+        "group": "Group",
         "grpc": "Giám sát từ khóa gRPC",
         "http": "Giám sát HTTP(S)",
         "http_json_query": "HTTP(s) - Truy vấn JSON",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Sử dụng TLS trực tiếp (SMTPS)",
         "use_direct_tls_description": "Sử dụng kết nối TLS trực tiếp (SMTPS) thay vì STARTTLS. Cần thiết cho cổng 465. Nếu không được chọn, sử dụng STARTTLS (cho cổng 587/25).",
         "port_465_warning": "Cổng 465 thường yêu cầu TLS trực tiếp (SMTPS). Vui lòng bật 'Sử dụng TLS trực tiếp (SMTPS)' để kết nối an toàn."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Sắp hết hạn",
       "for": "cho",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Tình trạng trực tiếp",
       "locations": {
         "all": "Tất cả vị trí",

@@ -20,6 +20,7 @@ const savedMonitor = (body: ReturnType<typeof serializeMonitor>): MonitorMonitor
   resend_interval: body.resend_interval ?? 0,
   location_rule: body.location_rule ?? "any",
   location_threshold: body.location_threshold ?? null,
+  parent_id: body.parent_id ?? null,
   proxy_id: body.proxy_id ?? "",
   push_token: body.push_token ?? "",
   probe_ids: body.probe_ids ?? ["local"],

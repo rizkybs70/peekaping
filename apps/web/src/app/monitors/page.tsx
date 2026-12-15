@@ -13,7 +13,7 @@ import {
   type TagModel,
 } from "@/api";
 import { useWorkspaceHeartbeats } from "@/context/websocket-context";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useDebounce } from "@/hooks/useDebounce";
 import { useSearchParams } from "@/hooks/useSearchParams";
 import { useIntersectionObserver } from "@/hooks/useIntersectionObserver";
@@ -44,6 +44,7 @@ import { getContrastingTextColor } from "@/lib/utils";
 import { useDelayedLoading } from "@/hooks/useDelayedLoading";
 import { useProbes } from "@/hooks/useProbes";
 import { useWorkspacePath } from "@/hooks/useWorkspacePath";
+import { orderMonitorsForList } from "./monitors-tree";
 
 const MonitorsPage = () => {
   const navigate = useNavigate();
@@ -145,6 +146,9 @@ const MonitorsPage = () => {
 
   // No more client-side filtering needed since API now supports tag filtering
   const monitors = allMonitors;
+
+  // Each group's members sit directly under it, indented
+  const rows = useMemo(() => orderMonitorsForList(monitors), [monitors]);
 
   // Joined again after a reconnect (PP-205), and not left while the list stays mounted
   const handleHeartbeat = (newHeartbeat: HeartbeatModel) => {
@@ -388,10 +392,11 @@ const MonitorsPage = () => {
         )}
 
         {/* Monitors list */}
-        {monitors.map((monitor) => (
+        {rows.map(({ monitor, depth }) => (
           <MonitorCard
             key={monitor.id}
             monitor={monitor}
+            member={depth > 0}
             probes={hasRemoteProbe ? monitorProbes(monitor.probe_ids) : undefined}
             unsupportedProbeIds={hasRemoteProbe ? unsupportedProbeIds(monitor) : undefined}
           />

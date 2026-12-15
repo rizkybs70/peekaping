@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "چیک وقفہ:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "مزید لوڈ ہو رہا ہے..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "منتخب شدہ نوٹیفیکیشن چینلز",
           "title": "نوٹیفکیشن چینلز"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "مانیٹر ہر منتخب پروب پر چلتا ہے اور ہر ایک کے نتائج کو ایک مقام کے طور پر دکھاتا ہے۔",
           "label": "پروب",
@@ -1030,7 +1037,8 @@
         "snmp": "SNMP مانیٹر",
         "sqlserver": "Microsoft SQL سرور مانیٹر",
         "tcp": "ٹی سی پی پورٹ مانیٹر",
-        "smtp": "SMTP میل سرور مانیٹر"
+        "smtp": "SMTP میل سرور مانیٹر",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "تصدیق (اختیاری)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "براہِ راست TLS (SMTPS) استعمال کریں",
         "use_direct_tls_description": "STARTTLS کے بجائے براہِ راست TLS کنکشن (SMTPS) استعمال کریں۔ پورٹ 465 کے لیے لازمی۔ اگر منتخب نہ کیا جائے تو STARTTLS استعمال ہوگا (پورٹس 587/25 کے لیے).",
         "port_465_warning": "پورت 465 عموماً براہ راست TLS (SMTPS) کی ضرورت ہوتی ہے۔ براہ کرم محفوظ کنکشن کے لیے 'براہِ راست TLS (SMTPS) استعمال کریں' فعال کریں۔"
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "قریبی ختم ہونے والا",
       "for": "لئے",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "لائیو اسٹیٹس",
       "locations": {
         "all": "تمام مقامات",

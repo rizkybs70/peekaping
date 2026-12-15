@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Egiaztapen tartea:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Kargatzen gehiago..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Hautatutako jakinarazpen kanalak",
           "title": "Jakinarazpen kanalenak"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Monitoreak aukeratzen duzun zunda bakoitzean exekutatzen da, eta zunda bakoitzaren emaitzak kokaleku gisa erakusten ditu.",
           "label": "Zunda",
@@ -1030,7 +1037,8 @@
         "snmp": "SNMP Monitorea",
         "sqlserver": "Microsoft SQL Server Monitorea",
         "tcp": "TCP atalearen monitorea",
-        "smtp": "SMTP posta zerbitzariaren monitorea"
+        "smtp": "SMTP posta zerbitzariaren monitorea",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Autentifikazioa (Aukerakoa)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Erabili Direct TLS (SMTPS)",
         "use_direct_tls_description": "Erabili zuzena TLS konexioa (SMTPS), STARTTLSen ordez. Porta 465-reko beharrezkoa. Markatu gabe badago, STARTTLS erabiltzen du (587/25 portetarako).",
         "port_465_warning": "Port 465-k arrunta zuzenean TLS (SMTPS) eskatzen du. Mesedez, gaitu 'Erabili zuzenean TLS (SMTPS)' aukera seguruko konexioentzako."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Iraungitzen ari da",
       "for": "etarako",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Zuzeneko egoera",
       "locations": {
         "all": "Kokaleku guztiak",

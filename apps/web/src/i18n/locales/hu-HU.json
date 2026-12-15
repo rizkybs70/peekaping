@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Ellenőrzési időköz:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Több betöltése..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Kiválasztott értesítési csatornák",
           "title": "Értesítési csatornák"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "A monitor minden kiválasztott szondán fut, és mindegyik eredményeit helyszínként mutatja.",
           "label": "Szonda",
@@ -1030,7 +1037,8 @@
         "snmp": "SNMP-figyelő",
         "sqlserver": "Microsoft SQL Server figyelő",
         "tcp": "TCP port figyelő",
-        "smtp": "SMTP levelezőszerver monitor"
+        "smtp": "SMTP levelezőszerver monitor",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Hitelesítés (Opcionális)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Használja a közvetlen TLS-t (SMTPS)",
         "use_direct_tls_description": "Használjon közvetlen TLS kapcsolatot (SMTPS) a STARTTLS helyett. Kötelező a 465-ös porton. Ha nincs bejelölve, STARTTLS kerül használatba (587/25 portok esetén).",
         "port_465_warning": "A 465-es port általában közvetlen TLS-t (SMTPS) igényel. Kérjük, engedélyezze a „Közvetlen TLS (SMTPS)” opciót a biztonságos kapcsolatokhoz."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Szorosan lejár",
       "for": "höz",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Élő állapot",
       "locations": {
         "all": "Minden helyszín",

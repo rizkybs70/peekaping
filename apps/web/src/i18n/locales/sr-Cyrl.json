@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Интервал провере:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Учитавање више..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Изабрани канали обавештења",
           "title": "Канали обавештења"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Монитор ради на свакој изабраној сонди и резултате сваке приказује као локацију.",
           "label": "Сонда",
@@ -1030,7 +1037,8 @@
         "snmp": "SNMP монитор",
         "sqlserver": "Microsoft SQL Server монитор",
         "tcp": "Монитор TCP порта",
-        "smtp": "SMTP монитор сервера електронске поште"
+        "smtp": "SMTP монитор сервера електронске поште",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Аутентификација (Опционо)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Користи директни TLS (SMTPS)",
         "use_direct_tls_description": "Користите директну TLS везу (SMTPS) уместо STARTTLS. Обавезно за порт 465. Ако није означено, користи се STARTTLS (за портове 587/25).",
         "port_465_warning": "Порт 465 обично захтева директни TLS (SMTPS). Омогућите „Користи директни TLS (SMTPS)” за безбедне везе."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Истиче ускоро",
       "for": "за",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Живи статус",
       "locations": {
         "all": "Све локације",

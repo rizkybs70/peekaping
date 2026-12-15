@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Check interval:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Loading more..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Selected Notification channels",
           "title": "Notification channels"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "The monitor runs on every probe you choose and shows each one's results as a location.",
           "label": "Probe",
@@ -1044,6 +1051,7 @@
       "type": {
         "dns": "DNS Monitor",
         "docker": "Docker Container",
+        "group": "Group",
         "grpc": "gRPC Keyword Monitor",
         "http": "HTTP(S) Monitor",
         "http_json_query": "HTTP(s) - Json Query",
@@ -1061,6 +1069,10 @@
         "snmp": "SNMP Monitor",
         "sqlserver": "Microsoft SQL Server Monitor",
         "tcp": "TCP Port Monitor"
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Expiring soon",
       "for": "for",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Live Status",
       "locations": {
         "all": "All locations",

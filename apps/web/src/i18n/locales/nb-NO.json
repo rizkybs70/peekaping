@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Kontrollintervall:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Laster mer…"
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Valgte varslingskanaler",
           "title": "Varslingskanaler"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Monitoren kjører på hver probe du velger og viser resultatene fra hver av dem som en plassering.",
           "label": "Probe",
@@ -1030,7 +1037,8 @@
         "snmp": "SNMP-overvåking",
         "sqlserver": "Microsoft SQL Server-overvåker",
         "tcp": "TCP-portmonitor",
-        "smtp": "SMTP-postservermonitor"
+        "smtp": "SMTP-postservermonitor",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Autentisering (Valgfritt)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Bruk direkte TLS (SMTPS)",
         "use_direct_tls_description": "Bruk direkte TLS-tilkobling (SMTPS) i stedet for STARTTLS. Påkrevd for port 465. Hvis avkrysset, brukes STARTTLS (for porter 587/25).",
         "port_465_warning": "Port 465 krever vanligvis direkte TLS (SMTPS). Vennligst aktiver 'Bruk direkte TLS (SMTPS)' for sikre tilkoblinger."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Utløper snart",
       "for": "for",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Direkte status",
       "locations": {
         "all": "Alle plasseringer",

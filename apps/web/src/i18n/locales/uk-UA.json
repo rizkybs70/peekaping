@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Інтервал перевірки:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Завантаження..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Вибрані канали сповіщень",
           "title": "Канали сповіщень"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Монітор працює на кожному вибраному зонді та показує результати кожного як розташування.",
           "label": "Зонд",
@@ -1030,7 +1037,8 @@
         "snmp": "Монітор SNMP",
         "sqlserver": "Монітор Microsoft SQL Server",
         "tcp": "Монітор TCP‑портів",
-        "smtp": "Монітор поштового сервера SMTP"
+        "smtp": "Монітор поштового сервера SMTP",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Автентифікація (Необов'язково)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Використовувати прямий TLS (SMTPS)",
         "use_direct_tls_description": "Використовувати прямий TLS‑зв'язок (SMTPS) замість STARTTLS. Потрібно для порту 465. Якщо не вибрано, використовується STARTTLS (для портів 587/25).",
         "port_465_warning": "Порт 465 зазвичай потребує прямого TLS (SMTPS). Будь ласка, увімкніть «Використовувати прямий TLS (SMTPS)» для безпечних з'єднань."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Скоро закінчується термін дії",
       "for": "для",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Статус в реальному часі",
       "locations": {
         "all": "Усі розташування",

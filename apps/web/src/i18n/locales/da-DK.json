@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Kontrolinterval:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Indlæser mere..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Valgte notifikationskanaler",
           "title": "Varslingskanaler"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Monitoren kører på hver probe, du vælger, og viser hver probes resultater som en placering.",
           "label": "Probe",
@@ -1030,7 +1037,8 @@
         "snmp": "SNMP-overvågning",
         "sqlserver": "Microsoft SQL Server-overvågning",
         "tcp": "TCP-portovervågning",
-        "smtp": "SMTP-mailserverovervågning"
+        "smtp": "SMTP-mailserverovervågning",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Godkendelse (Valgfrit)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Brug direkte TLS (SMTPS)",
         "use_direct_tls_description": "Brug direkte TLS-forbindelse (SMTPS) i stedet for STARTTLS. Påkrævet for port 465. Hvis ikke afkrydset, anvendes STARTTLS (for porte 587/25).",
         "port_465_warning": "Port 465 kræver typisk direkte TLS (SMTPS). Aktivér “Brug direkte TLS (SMTPS)” for sikre forbindelser."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Udløber snart",
       "for": "for",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Live-status",
       "locations": {
         "all": "Alle placeringer",

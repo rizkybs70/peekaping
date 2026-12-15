@@ -18,13 +18,15 @@ import { parseMonitorConfig } from "../monitor-types/monitor-target";
 
 interface MonitorCardProps {
   monitor: MonitorMonitorResponseDto;
+  // True when the card is a member shown indented under its group
+  member?: boolean;
   // The names of the probes the monitor runs on. Left out when the install has no remote probe.
   probes?: { id: string; name: string }[];
   // The ids of those probes that don't run the monitor's type, so that none of them checks it
   unsupportedProbeIds?: string[];
 }
 
-const MonitorCard = ({ monitor, probes, unsupportedProbeIds }: MonitorCardProps) => {
+const MonitorCard = ({ monitor, member, probes, unsupportedProbeIds }: MonitorCardProps) => {
   const navigate = useNavigate();
   const workspacePath = useWorkspacePath();
   const { t } = useLocalizedTranslation();
@@ -34,6 +36,9 @@ const MonitorCard = ({ monitor, probes, unsupportedProbeIds }: MonitorCardProps)
   // So does a monitor past its workspace's limit of active monitors, which nothing checks either
   const overLimit = monitor.over_limit === true;
   const paused = monitor.active === false || typeDisabled || overLimit;
+  // A group is never checked: it has no heartbeats of its own, and its status is the rollup of
+  // its members, which the server stores on it
+  const isGroup = monitor.type === "group";
   // What the monitor checks, as its page header shows it, so monitors of one type can be told apart
   const target = useMemo(
     () => formatMonitorTarget(monitor.type, parseMonitorConfig(monitor.config)),
@@ -50,13 +55,16 @@ const MonitorCard = ({ monitor, probes, unsupportedProbeIds }: MonitorCardProps)
         reverse: true,
       },
     }),
-    enabled: !!monitor.id,
+    enabled: !!monitor.id && !isGroup,
   });
 
   return (
     <Card
       key={monitor.id}
-      className="mb-2 p-2 hover:cursor-pointer light:hover:bg-gray-100 dark:hover:bg-zinc-800"
+      className={cn(
+        "mb-2 p-2 hover:cursor-pointer light:hover:bg-gray-100 dark:hover:bg-zinc-800",
+        member && "ml-6 border-l-2 border-l-muted"
+      )}
       onClick={() => navigate(workspacePath(`/monitors/${monitor.id}`))}
       data-testid="monitor-card"
     >
@@ -75,7 +83,9 @@ const MonitorCard = ({ monitor, probes, unsupportedProbeIds }: MonitorCardProps)
                 }
                 const lastHeartbeat =
                   heartbeats?.data?.[heartbeats.data.length - 1];
-                const statusView = getMonitorStatusView(lastHeartbeat?.status);
+                const statusView = getMonitorStatusView(
+                  isGroup ? monitor.status : lastHeartbeat?.status
+                );
                 if (!statusView) return null;
                 const StatusIcon = statusView.icon;
                 return (
@@ -141,27 +151,35 @@ const MonitorCard = ({ monitor, probes, unsupportedProbeIds }: MonitorCardProps)
           </div>
 
           <div className="flex flex-col w-full md:w-[400px] justify-center mb-2 md:mb-0">
-            <div className="text-sm text-gray-500 mb-1">
-              {t("monitors.card.check_interval")} {monitor.interval}s
-            </div>
-            {!paused && (
-              <StaleMarker
-                className="mb-1"
-                staleSince={monitor.stale_since}
-                lastHeartbeatTime={
-                  heartbeats?.data?.[heartbeats.data.length - 1]?.time
-                }
-              />
-            )}
+            {isGroup ? (
+              <div className="text-sm text-gray-500" data-testid="monitor-group-not-checked">
+                {t("monitors.card.group_not_checked")}
+              </div>
+            ) : (
+              <>
+                <div className="text-sm text-gray-500 mb-1">
+                  {t("monitors.card.check_interval")} {monitor.interval}s
+                </div>
+                {!paused && (
+                  <StaleMarker
+                    className="mb-1"
+                    staleSince={monitor.stale_since}
+                    lastHeartbeatTime={
+                      heartbeats?.data?.[heartbeats.data.length - 1]?.time
+                    }
+                  />
+                )}
 
-            <BarHistory
-              segmentWidth={6}
-              gap={2}
-              barHeight={16}
-              borderRadius={2}
-              data={heartbeats?.data || []}
-              tooltip={false}
-            />
+                <BarHistory
+                  segmentWidth={6}
+                  gap={2}
+                  barHeight={16}
+                  borderRadius={2}
+                  data={heartbeats?.data || []}
+                  tooltip={false}
+                />
+              </>
+            )}
           </div>
         </div>
       </CardContent>

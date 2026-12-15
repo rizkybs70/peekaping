@@ -20,6 +20,7 @@ export const deserializeMonitorBase = (data: MonitorMonitorResponseDto): Monitor
   probe_ids: monitorProbeIds(data),
   location_rule: data.location_rule ?? "any",
   location_threshold: data.location_threshold ?? null,
+  parent_id: data.parent_id ?? null,
 });
 
 // The request body fields every monitor type sends. The type's codec adds `type` and `config`.
@@ -38,6 +39,7 @@ export const serializeMonitorBase = (
   | "probe_ids"
   | "location_rule"
   | "location_threshold"
+  | "parent_id"
 > => ({
   name: values.name,
   interval: values.interval,
@@ -53,4 +55,7 @@ export const serializeMonitorBase = (
   location_rule: values.location_rule,
   // The threshold is only for "at least"; the form keeps one typed before a switch to another rule
   location_threshold: values.location_rule === "at_least" ? values.location_threshold : null,
+  // Null means no group. The form always sends the value it holds, so a create is top-level and an
+  // edit sends the group it shows; a group's own codec forces this back to null.
+  parent_id: values.parent_id ?? null,
 });

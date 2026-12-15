@@ -20,6 +20,7 @@ import { mqttMonitorType } from "./mqtt";
 import { rabbitmqMonitorType } from "./rabbitmq";
 import { kafkaProducerMonitorType } from "./kafka-producer";
 import { smtpMonitorType } from "./smtp";
+import { groupMonitorType } from "./group";
 import { locationThresholdError } from "./shared/location-rule-support";
 import { timeoutError } from "./shared/intervals-support";
 
@@ -49,6 +50,9 @@ export const monitorTypes = [
   rabbitmqMonitorType,
   kafkaProducerMonitorType,
   smtpMonitorType,
+  // Last, so that a new monitor still starts on http (the form starts on the first selectable
+  // type) and the container is listed apart from the check types
+  groupMonitorType,
 ] as const;
 
 type MonitorTypeDefinitions = (typeof monitorTypes)[number];

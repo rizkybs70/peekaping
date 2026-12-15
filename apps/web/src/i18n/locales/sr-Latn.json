@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Interval provere:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Učitavanje više..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Izabrani kanali obaveštenja",
           "title": "Kanali obaveštenja"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Monitor radi na svakoj izabranoj sondi i rezultate svake prikazuje kao lokaciju.",
           "label": "Sonda",
@@ -1030,7 +1037,8 @@
         "snmp": "SNMP monitor",
         "sqlserver": "Monitor Microsoft SQL Servera",
         "tcp": "Praćenje TCP portova",
-        "smtp": "SMTP monitor servera elektronske pošte"
+        "smtp": "SMTP monitor servera elektronske pošte",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Autentifikacija (Opciono)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Koristi direktni TLS (SMTPS)",
         "use_direct_tls_description": "Koristite direktnu TLS vezu (SMTPS) umesto STARTTLS. Potrebno za port 465. Ako nije označeno, koristi se STARTTLS (za portove 587/25).",
         "port_465_warning": "Port 465 obično zahteva direktni TLS (SMTPS). Molimo omogući „Koristi direktni TLS (SMTPS)” za sigurne veze."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Ističe uskoro",
       "for": "za",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Status uživo",
       "locations": {
         "all": "Sve lokacije",

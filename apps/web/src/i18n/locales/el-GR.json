@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Διάστημα ελέγχου:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Φορτώνει περισσότερα…"
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Επιλεγμένα κανάλια ειδοποιήσεων",
           "title": "Κανάλια ειδοποιήσεων"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Η παρακολούθηση εκτελείται σε κάθε ανιχνευτή που επιλέγετε και εμφανίζει τα αποτελέσματα του καθενός ως τοποθεσία.",
           "label": "Ανιχνευτής",
@@ -1030,7 +1037,8 @@
         "snmp": "Παρακολούθηση SNMP",
         "sqlserver": "Παρακολούθηση Microsoft SQL Server",
         "tcp": "Παρακολούθηση θύρας TCP",
-        "smtp": "Παρακολούθηση διακομιστή email SMTP"
+        "smtp": "Παρακολούθηση διακομιστή email SMTP",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Επαλήθευση (Προαιρετικό)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Χρήση άμεσης TLS (SMTPS)",
         "use_direct_tls_description": "Χρησιμοποιήστε άμεση σύνδεση TLS (SMTPS) αντί για STARTTLS. Απαιτείται για την θύρα 465. Αν δεν επιλεγεί, χρησιμοποιείται STARTTLS (για τις θύρες 587/25).",
         "port_465_warning": "Η θύρα 465 απαιτεί συνήθως απευθείας TLS (SMTPS). Ενεργοποιήστε το «Χρήση Απευθείας TLS (SMTPS)» για ασφαλείς συνδέσεις."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Προσεχή λήξη",
       "for": "για",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Ζωντανή Κατάσταση",
       "locations": {
         "all": "Όλες οι τοποθεσίες",

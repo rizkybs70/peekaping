@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Інтэрвал праверкі:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Загружаецца далей..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Выбраныя каналы апавяшчэння",
           "title": "Каналы апавяшчэння"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Манітор працуе на кожным абраным зондзе і паказвае вынікі кожнага з іх як месцазнаходжанне.",
           "label": "Зонд",
@@ -1030,7 +1037,8 @@
         "snmp": "Манітор SNMP",
         "sqlserver": "Манітор Microsoft SQL Server",
         "tcp": "Манітор TCP-порта",
-        "smtp": "Монітор паштовага сервера SMTP"
+        "smtp": "Монітор паштовага сервера SMTP",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Аўтэнтыфікацыя (Неабавязкова)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Выкарыстоўваць прамы TLS (SMTPS)",
         "use_direct_tls_description": "Выкарыстоўваць непасрэднае TLS‑злучэнне (SMTPS) замест STARTTLS. Патрабуецца для порта 465. Калі не выбрана, выкарыстоўваецца STARTTLS (для порта 587/25).",
         "port_465_warning": "Порт 465 звычайна патрабуе прамую TLS (SMTPS). Калі ласка, уключыце «Выкарыстоўваць прамую TLS (SMTPS)» для бяспечных злучэнняў."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Хутка заканчваецца",
       "for": "для",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Жывы стан",
       "locations": {
         "all": "Усе месцазнаходжанні",

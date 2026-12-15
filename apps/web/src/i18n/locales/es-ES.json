@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Intervalo de comprobación:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Cargando más…"
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Canales de notificación seleccionados",
           "title": "Canales de notificación"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "El monitor se ejecuta en cada sonda que elijas y muestra los resultados de cada una como una ubicación.",
           "label": "Sonda",
@@ -1030,7 +1037,8 @@
         "snmp": "Monitor SNMP",
         "sqlserver": "Monitor de Microsoft SQL Server",
         "tcp": "Monitor de puerto TCP",
-        "smtp": "Monitor de servidor de correo SMTP"
+        "smtp": "Monitor de servidor de correo SMTP",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Autenticación (Opcional)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Usar TLS directo (SMTPS)",
         "use_direct_tls_description": "Conexión TLS directa (SMTPS) en lugar de STARTTLS. Requerido para el puerto 465. Si no está marcado, usa STARTTLS (para los puertos 587/25).",
         "port_465_warning": "El puerto 465 normalmente requiere TLS directo (SMTPS). Por favor, active “Usar TLS directo (SMTPS)” para conexiones seguras."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Vencimiento próximo",
       "for": "para",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Estado en vivo",
       "locations": {
         "all": "Todas las ubicaciones",

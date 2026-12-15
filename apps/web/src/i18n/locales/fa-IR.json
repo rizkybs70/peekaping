@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "فاصله بررسی:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "بارگذاری بیشتر..."
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "کانال‌های اعلان انتخاب شده",
           "title": "کانال‌های اعلان"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "مانیتور روی هر پروبی که انتخاب کنید اجرا می‌شود و نتایج هر کدام را به‌عنوان یک مکان نشان می‌دهد.",
           "label": "پروب",
@@ -1030,7 +1037,8 @@
         "snmp": "مانیتور SNMP",
         "sqlserver": "نظارت‌گر سرور SQL مایکروسافت",
         "tcp": "مانیتور پورت TCP",
-        "smtp": "نظارت سرور ایمیل SMTP"
+        "smtp": "نظارت سرور ایمیل SMTP",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "احراز هویت (اختیاری)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "استفاده از TLS مستقیم (SMTPS)",
         "use_direct_tls_description": "از اتصال TLS مستقیم (SMTPS) به جای STARTTLS استفاده کنید. لازم برای پورت ۴۶۵ است. اگر انتخاب نشود، از STARTTLS (برای پورت‌های ۵۸۷/۲۵) استفاده می‌کند.",
         "port_465_warning": "پورت ۴۶۵ معمولاً نیاز به TLS مستقیم (SMTPS) دارد. لطفاً گزینه «استفاده از TLS مستقیم (SMTPS)» را برای ارتباط‌های امن فعال کنید."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "انقضا نزدیک",
       "for": "برای",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "وضعیت زنده",
       "locations": {
         "all": "همه مکان‌ها",

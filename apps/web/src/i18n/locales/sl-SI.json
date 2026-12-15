@@ -667,6 +667,7 @@
   "monitors": {
     "card": {
       "check_interval": "Interval preverjanja:",
+      "group_not_checked": "Group, not checked",
       "loading_more": "Nalaganje več…"
     },
     "empty_state": {
@@ -944,6 +945,12 @@
           "selected_channels": "Izbrani kanali obvestil",
           "title": "Sporočilni kanali"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Monitor teče na vsaki izbrani sondi in rezultate vsake prikaže kot lokacijo.",
           "label": "Sonda",
@@ -1030,7 +1037,8 @@
         "snmp": "SNMP nadzor",
         "sqlserver": "Microsoft SQL Server nadzornik",
         "tcp": "Monitor TCP vrat",
-        "smtp": "Monitor strežnika e-pošte SMTP"
+        "smtp": "Monitor strežnika e-pošte SMTP",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Preverjanje pristnosti (Izbirno)",
@@ -1061,6 +1069,10 @@
         "use_direct_tls": "Uporabi neposredno TLS (SMTPS)",
         "use_direct_tls_description": "Uporabi neposredno TLS povezavo (SMTPS) namesto STARTTLS. Zahtevano za vrata 465. Če ni izbrano, se uporablja STARTTLS (za vrata 587/25).",
         "port_465_warning": "Vrata 465 običajno zahteva neposredno TLS (SMTPS). Prosimo, omogočite 'Uporaba neposrednega TLS (SMTPS)' za varne povezave."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1118,9 @@
       },
       "expiring_soon": "Skoraj izteče",
       "for": "za",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Stanje v živo",
       "locations": {
         "all": "Vse lokacije",

@@ -154,6 +154,9 @@ const MonitorPageContent = () => {
   const overLimit = monitor?.over_limit === true;
   const running = !!monitor?.active && !typeDisabled && !overLimit;
   const pausable = !!monitor?.active && !typeDisabled;
+  // A group is never checked: it has no heartbeats of its own, and its status is the rollup of
+  // its members, which the server stores on it
+  const isGroup = monitor?.type === "group";
   const typeDisabledReason = typeDisabled ? monitorTypeDisabledReason(t, monitor?.type ?? "") : undefined;
   const locations = useMemo(() => sortLocations(monitor?.locations ?? []), [monitor?.locations]);
   const showLocations = hasLocations(locations);
@@ -262,7 +265,7 @@ const MonitorPageContent = () => {
       },
     }),
     staleTime: 0,
-    enabled: !!id,
+    enabled: !!id && !isGroup,
     refetchOnMount: true,
   });
 
@@ -290,7 +293,9 @@ const MonitorPageContent = () => {
           monitor?.location_rule ?? "any",
           monitor?.location_threshold
         )
-      : lastHeartbeat?.status
+      : isGroup
+        ? monitor?.status
+        : lastHeartbeat?.status
   );
 
   const { data: stats, refetch: refetchUptimeStats } = useQuery({
@@ -500,47 +505,50 @@ const MonitorPageContent = () => {
 
         <div className="mt-4 mb-4">
           <div className="inline-flex border rounded-md overflow-hidden">
-            <Button
-              variant="ghost"
-              className="rounded-none border-r"
-              disabled={pauseMutation.isPending || typeDisabled}
-              title={typeDisabledReason}
-              data-testid="monitor-pause-toggle"
-              onClick={() => {
-                if (monitor?.active) {
-                  setShowConfirmPause(true);
-                } else {
-                  pauseMutation.mutate({
-                    path: {
-                      id: id!,
-                    },
-                    body: {
-                      active: !monitor?.active,
-                    },
-                  });
-                }
-              }}
-            >
-              {pausable ? (
-                <>
-                  {pauseMutation.isPending ? (
-                    <Loader2 className="animate-spin" />
-                  ) : (
-                    <Pause />
-                  )}
-                  {t("monitors.view.buttons.pause")}
-                </>
-              ) : (
-                <>
-                  {pauseMutation.isPending ? (
-                    <Loader2 className="animate-spin" />
-                  ) : (
-                    <PlayIcon />
-                  )}
-                  {t("monitors.view.buttons.resume")}
-                </>
-              )}
-            </Button>
+            {/* A group is never checked and has no heartbeats: pause and reset do nothing for it */}
+            {!isGroup && (
+              <Button
+                variant="ghost"
+                className="rounded-none border-r"
+                disabled={pauseMutation.isPending || typeDisabled}
+                title={typeDisabledReason}
+                data-testid="monitor-pause-toggle"
+                onClick={() => {
+                  if (monitor?.active) {
+                    setShowConfirmPause(true);
+                  } else {
+                    pauseMutation.mutate({
+                      path: {
+                        id: id!,
+                      },
+                      body: {
+                        active: !monitor?.active,
+                      },
+                    });
+                  }
+                }}
+              >
+                {pausable ? (
+                  <>
+                    {pauseMutation.isPending ? (
+                      <Loader2 className="animate-spin" />
+                    ) : (
+                      <Pause />
+                    )}
+                    {t("monitors.view.buttons.pause")}
+                  </>
+                ) : (
+                  <>
+                    {pauseMutation.isPending ? (
+                      <Loader2 className="animate-spin" />
+                    ) : (
+                      <PlayIcon />
+                    )}
+                    {t("monitors.view.buttons.resume")}
+                  </>
+                )}
+              </Button>
+            )}
             <Button
               variant="ghost"
               className="rounded-none border-r"
@@ -565,19 +573,21 @@ const MonitorPageContent = () => {
               <Copy />
               {t("monitors.view.buttons.clone")}
             </Button>
-            <Button
-              variant="destructive"
-              className="rounded-none border-r"
-              disabled={resetMutation.isPending}
-              onClick={() => setShowConfirmReset(true)}
-            >
-              {resetMutation.isPending ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <RotateCcw />
-              )}
-              {t("monitors.view.buttons.reset_data")}
-            </Button>
+            {!isGroup && (
+              <Button
+                variant="destructive"
+                className="rounded-none border-r"
+                disabled={resetMutation.isPending}
+                onClick={() => setShowConfirmReset(true)}
+              >
+                {resetMutation.isPending ? (
+                  <Loader2 className="animate-spin" />
+                ) : (
+                  <RotateCcw />
+                )}
+                {t("monitors.view.buttons.reset_data")}
+              </Button>
+            )}
             <Button
               variant="destructive"
               className="rounded-none"
@@ -625,7 +635,7 @@ const MonitorPageContent = () => {
               {running && lastImportantHeartbeatDuration > 0 && (
                 <div className="text-sm text-gray-400">{lihText}</div>
               )}
-              {running && (
+              {running && !isGroup && (
                 <StaleMarker
                   staleSince={monitor?.stale_since}
                   lastHeartbeatTime={lastHeartbeat?.time}
@@ -718,12 +728,20 @@ const MonitorPageContent = () => {
               ) : (
                 <>
                   <div className="text-white font-semibold">{t("monitors.view.live_status")}</div>
-                  <BarHistory data={heartbeatData} instanceHostnames={instanceHostnames} />
+                  {isGroup ? (
+                    <p className="text-sm text-gray-400" data-testid="monitor-group-note">
+                      {t("monitors.view.group.description")}
+                    </p>
+                  ) : (
+                    <BarHistory data={heartbeatData} instanceHostnames={instanceHostnames} />
+                  )}
                 </>
               )}
-              <div className="text-sm text-gray-400">
-                {t("monitors.view.check_every")} {monitor?.interval} {t("monitors.view.seconds")}
-              </div>
+              {!isGroup && (
+                <div className="text-sm text-gray-400">
+                  {t("monitors.view.check_every")} {monitor?.interval} {t("monitors.view.seconds")}
+                </div>
+              )}
             </Card>
           </div>
         </div>
@@ -759,7 +777,9 @@ const MonitorPageContent = () => {
           </CardContent>
         </Card>
 
-        <Chart id={id!} locations={showLocations ? locations : undefined} />
+        {!isGroup && (
+          <Chart id={id!} locations={showLocations ? locations : undefined} />
+        )}
 
         {id && <ImportantNotificationsList monitorId={id} instanceHostnames={instanceHostnames} />}
       </div>
