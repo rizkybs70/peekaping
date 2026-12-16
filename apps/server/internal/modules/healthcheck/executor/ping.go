@@ -345,6 +345,34 @@ func listenICMP(v6 bool) (*icmp.PacketConn, bool, error) {
 // the time Kuma reports. Sends are paced by the interval and stop with the deadline, so the
 // exchange cannot outlast the check.
 func exchangeEchoes(ctx context.Context, conn packetConn, dst net.Addr, req *icmp.Echo, v6, checkID bool, needed int, interval time.Duration, deadline time.Time) (int, time.Duration, error) {
+	x := newEchoExchange(ctx, conn, dst, req, v6, checkID, needed, interval, deadline)
+	return x.run()
+}
+
+// echoExchange is one check's exchange with one target, as a value so every step of it is a small
+// function of its own: the number of packets a check sends is bounded by the deadline, so there is no
+// state beyond one check to keep.
+type echoExchange struct {
+	ctx         context.Context
+	conn        packetConn
+	dst         net.Addr
+	req         *icmp.Echo
+	requestType icmp.Type
+	replyType   icmp.Type
+	proto       int
+	checkID     bool
+	needed      int
+	interval    time.Duration
+	deadline    time.Time
+
+	buf     []byte
+	sentAt  map[int]time.Time
+	next    time.Time
+	replies int
+	first   time.Duration
+}
+
+func newEchoExchange(ctx context.Context, conn packetConn, dst net.Addr, req *icmp.Echo, v6, checkID bool, needed int, interval time.Duration, deadline time.Time) *echoExchange {
 	requestType, replyType, proto := echoTypes(v6)
 	if interval <= 0 {
 		interval = echoIntervalDefault
@@ -352,83 +380,122 @@ func exchangeEchoes(ctx context.Context, conn packetConn, dst net.Addr, req *icm
 	if needed < 1 {
 		needed = 1
 	}
+	return &echoExchange{
+		ctx: ctx, conn: conn, dst: dst, req: req,
+		requestType: requestType, replyType: replyType, proto: proto, checkID: checkID,
+		needed: needed, interval: interval, deadline: deadline,
+		buf:    make([]byte, max(1500, len(req.Data)+60)),
+		sentAt: make(map[int]time.Time, 4),
+		next:   time.Now(),
+	}
+}
 
-	buf := make([]byte, max(1500, len(req.Data)+60))
-	sentAt := make(map[int]time.Time, 4)
-	replies, first := 0, time.Duration(0)
-	next := time.Now()
-
-	for {
-		now := time.Now()
-		if !now.Before(deadline) {
-			// Kuma's ping reports a host as alive when any probe was answered, whatever the packet
-			// count it was asked for, so one reply is enough at the deadline
-			if replies > 0 {
-				return replies, first, nil
-			}
-			return replies, first, os.ErrDeadlineExceeded
-		}
-
-		if !now.Before(next) {
-			seq := int(uint16(echoSeq.Add(1)))
-			msg, err := (&icmp.Message{Type: requestType, Body: &icmp.Echo{ID: req.ID, Seq: seq, Data: req.Data}}).Marshal(nil)
-			if err != nil {
-				return replies, first, fmt.Errorf("failed to marshal ICMP message: %v", err)
-			}
-			if _, err := conn.WriteTo(msg, dst); err != nil {
-				return replies, first, fmt.Errorf("failed to send ICMP packet: %v", err)
-			}
-			sentAt[seq] = time.Now()
-			next = now.Add(interval)
-		}
-
-		// Wait for a reply until the sooner of the next echo and the check deadline, so a lost echo
-		// is followed by another one instead of by silence.
-		waitUntil := next
-		if waitUntil.After(deadline) {
-			waitUntil = deadline
-		}
-		if err := conn.SetReadDeadline(waitUntil); err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return replies, first, ctxErr
-			}
-			return replies, first, fmt.Errorf("failed to set ICMP socket deadline: %v", err)
-		}
-
-		n, peer, err := conn.ReadFrom(buf)
-		switch {
-		case err == nil:
-		case ctx.Err() != nil:
-			return replies, first, ctx.Err()
-		case errors.Is(err, os.ErrDeadlineExceeded):
-			if time.Now().Before(deadline) {
-				continue
-			}
-			if replies > 0 {
-				return replies, first, nil
-			}
-			return replies, first, os.ErrDeadlineExceeded
-		default:
-			return replies, first, err
-		}
-
-		echo, ok := parseEchoReply(proto, replyType, buf[:n])
-		if !ok {
-			continue
-		}
-		sent, ours := sentAt[echo.Seq]
-		if !ours || (checkID && echo.ID != req.ID) || !sameIP(peer, dst) {
-			continue
-		}
-		delete(sentAt, echo.Seq)
-		replies++
-		if replies == 1 {
-			first = time.Since(sent)
-		}
-		if replies >= needed {
-			return replies, first, nil
+// run exchanges echoes until it has enough replies or the deadline passes.
+func (x *echoExchange) run() (int, time.Duration, error) {
+	for x.replies < x.needed && time.Now().Before(x.deadline) {
+		if err := x.step(); err != nil {
+			return x.replies, x.first, err
 		}
 	}
+	return x.finish()
+}
+
+// step is one iteration: the echo request that is due, then at most one reply.
+func (x *echoExchange) step() error {
+	if now := time.Now(); !now.Before(x.next) {
+		if err := x.sendEcho(); err != nil {
+			return err
+		}
+		x.next = now.Add(x.interval)
+	}
+	return x.readReply()
+}
+
+// sendEcho puts one echo request on the socket under a fresh sequence number, which is how a reply is
+// matched back to the time it was sent.
+func (x *echoExchange) sendEcho() error {
+	seq := int(uint16(echoSeq.Add(1)))
+	msg, err := (&icmp.Message{Type: x.requestType, Body: &icmp.Echo{ID: x.req.ID, Seq: seq, Data: x.req.Data}}).Marshal(nil)
+	if err != nil {
+		return fmt.Errorf("failed to marshal ICMP message: %v", err)
+	}
+	if _, err := x.conn.WriteTo(msg, x.dst); err != nil {
+		return fmt.Errorf("failed to send ICMP packet: %v", err)
+	}
+	x.sentAt[seq] = time.Now()
+	return nil
+}
+
+// readReply waits for one datagram and folds it in. The read gives up at the sooner of the next echo
+// and the check deadline, so a lost echo is followed by another one instead of by silence.
+func (x *echoExchange) readReply() error {
+	if err := x.conn.SetReadDeadline(x.waitUntil()); err != nil {
+		return x.socketError("failed to set ICMP socket deadline: %v", err)
+	}
+	n, peer, err := x.conn.ReadFrom(x.buf)
+	if err != nil {
+		return x.readError(err)
+	}
+	x.accept(peer, x.buf[:n])
+	return nil
+}
+
+// waitUntil is when the read gives up.
+func (x *echoExchange) waitUntil() time.Time {
+	if x.next.After(x.deadline) {
+		return x.deadline
+	}
+	return x.next
+}
+
+// readError is what a failed read does to the exchange: a cancelled context or any error other than a
+// timeout ends it, and a timeout does not, because the loop's own condition is the deadline.
+func (x *echoExchange) readError(err error) error {
+	if ctxErr := x.ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return nil
+	}
+	return err
+}
+
+// socketError reports a socket failure the way the check does everywhere else: the context's error
+// when the check was cancelled, and the socket's otherwise.
+func (x *echoExchange) socketError(format string, err error) error {
+	if ctxErr := x.ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	return fmt.Errorf(format, err)
+}
+
+// accept folds a reply in when it answers an echo this exchange sent: another sequence number, an
+// echo id that is not the one asked for when the socket does not rewrite ids, or a reply from another
+// address is ignored.
+func (x *echoExchange) accept(peer net.Addr, buf []byte) {
+	echo, ok := parseEchoReply(x.proto, x.replyType, buf)
+	if !ok {
+		return
+	}
+	sent, ours := x.sentAt[echo.Seq]
+	if !ours || (x.checkID && echo.ID != x.req.ID) || !sameIP(peer, x.dst) {
+		return
+	}
+	delete(x.sentAt, echo.Seq)
+	x.replies++
+	if x.replies == 1 {
+		x.first = time.Since(sent)
+	}
+}
+
+// finish is how the exchange ends: an answered probe is enough to call the host alive, whatever the
+// number of probes it was asked for (Kuma's ping reports a host up on any reply), and no reply at all
+// is the timeout.
+func (x *echoExchange) finish() (int, time.Duration, error) {
+	if x.replies > 0 {
+		return x.replies, x.first, nil
+	}
+	return x.replies, x.first, os.ErrDeadlineExceeded
 }
 
 // echoTypes is the ICMP types of an echo request and its reply, and the protocol number of the

@@ -742,12 +742,9 @@ func (mr *MonitorServiceImpl) storeFullUpdate(ctx context.Context, workspaceID w
 	if err := mr.monitorRepository.UpdateFull(ctx, workspaceID, id, model); err != nil {
 		return nil, err
 	}
-	// A monitor that stops being a group lets go of what it held: its members become top-level
-	// monitors, as in Uptime Kuma, where a group turned into another type has no children left
-	if current.Type == shared.MonitorTypeGroup && model.Type != shared.MonitorTypeGroup {
-		if err := mr.monitorRepository.FreeGroupMembers(ctx, workspaceID, id); err != nil {
-			return nil, fmt.Errorf("free the group's members: %w", err)
-		}
+	// A monitor that stops being a group lets go of what it held
+	if err := mr.freeIfNoLongerGroup(ctx, workspaceID, id, current.Type, model.Type); err != nil {
+		return nil, err
 	}
 	if err := mr.replaceLinks(ctx, id, monitor.NotificationIds, monitor.TagIds); err != nil {
 		return nil, err
@@ -934,12 +931,9 @@ func (mr *MonitorServiceImpl) storePartialUpdate(ctx context.Context, workspaceI
 	if err != nil {
 		return nil, err
 	}
-	// A monitor that stops being a group lets go of what it held: its members become top-level
-	// monitors, as in Uptime Kuma
-	if current.Type == shared.MonitorTypeGroup && updated.Type != shared.MonitorTypeGroup {
-		if err := mr.monitorRepository.FreeGroupMembers(ctx, updated.WorkspaceID, id); err != nil {
-			return nil, fmt.Errorf("free the group's members: %w", err)
-		}
+	// A monitor that stops being a group lets go of what it held
+	if err := mr.freeIfNoLongerGroup(ctx, updated.WorkspaceID, id, current.Type, updated.Type); err != nil {
+		return nil, err
 	}
 	return updated, nil
 }
@@ -1144,53 +1138,89 @@ func validatePartialTimeout(current *Model, update *PartialUpdateDto) error {
 	return nil
 }
 
+// freeIfNoLongerGroup lets go of what a monitor held when it stops being a group: its members become
+// top-level monitors, as in Uptime Kuma, where a group turned into another type has no children left.
+func (mr *MonitorServiceImpl) freeIfNoLongerGroup(ctx context.Context, workspaceID workspace.ID, id string, before, after string) error {
+	if before != shared.MonitorTypeGroup || after == shared.MonitorTypeGroup {
+		return nil
+	}
+	if err := mr.monitorRepository.FreeGroupMembers(ctx, workspaceID, id); err != nil {
+		return fmt.Errorf("free the group's members: %w", err)
+	}
+	return nil
+}
+
 // Delete removes a monitor with its links, heartbeats and stats, or leaves all of them. A group's
 // members are freed rather than deleted (Uptime Kuma's delete with deleteChildren false), unless
 // deleteChildren asks for the whole subtree, in which case every monitor the group holds, however
 // deep, goes with it: children before the parents that hold them.
 func (mr *MonitorServiceImpl) Delete(ctx context.Context, workspaceID workspace.ID, id string, deleteChildren bool) error {
 	var deleted []string
-	err := mr.transactor.WithTx(ctx, func(ctx context.Context) error {
-		current, err := mr.FindByID(ctx, workspaceID, id)
-		if err != nil {
-			return err
-		}
-		if current == nil {
-			return fmt.Errorf("%w: monitor %s", ErrMonitorNotFound, id)
-		}
-		deleted = []string{id}
-		if current.Type == shared.MonitorTypeGroup {
-			if deleteChildren {
-				children, err := mr.monitorRepository.DescendantIDs(ctx, workspaceID, id)
-				if err != nil {
-					return fmt.Errorf("find the group's members: %w", err)
-				}
-				deleted = append(deleted, children...)
-			} else if err := mr.monitorRepository.FreeGroupMembers(ctx, workspaceID, id); err != nil {
-				return fmt.Errorf("free the group's members: %w", err)
-			}
-		}
-		// DescendantIDs gives parents before what they hold, so deleting backwards takes the
-		// members of a group before the group
-		for i := len(deleted) - 1; i >= 0; i-- {
-			if err := mr.deleteMonitorRecords(ctx, workspaceID, deleted[i]); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
+	if err := mr.transactor.WithTx(ctx, func(ctx context.Context) error {
+		var err error
+		deleted, err = mr.deleteTree(ctx, workspaceID, id, deleteChildren)
+		return err
+	}); err != nil {
 		return err
 	}
+	mr.publishDeleted(ctx, deleted)
+	return nil
+}
 
-	// Emit monitor deleted events, once the delete is committed
+// deleteTree deletes a monitor and, when it is a group, what it holds, inside the caller's
+// transaction. It returns everything that went, the monitor first.
+func (mr *MonitorServiceImpl) deleteTree(ctx context.Context, workspaceID workspace.ID, id string, deleteChildren bool) ([]string, error) {
+	current, err := mr.FindByID(ctx, workspaceID, id)
+	if err != nil {
+		return nil, err
+	}
+	if current == nil {
+		return nil, fmt.Errorf("%w: monitor %s", ErrMonitorNotFound, id)
+	}
+	deleted, err := mr.deleteSet(ctx, workspaceID, id, current.Type, deleteChildren)
+	if err != nil {
+		return nil, err
+	}
+	return deleted, mr.deleteAll(ctx, workspaceID, deleted)
+}
+
+// deleteSet is what a delete takes: the monitor alone, or the monitor and every monitor it holds,
+// however deep.
+func (mr *MonitorServiceImpl) deleteSet(ctx context.Context, workspaceID workspace.ID, id string, monitorType string, deleteChildren bool) ([]string, error) {
+	if monitorType != shared.MonitorTypeGroup {
+		return []string{id}, nil
+	}
+	if !deleteChildren {
+		if err := mr.monitorRepository.FreeGroupMembers(ctx, workspaceID, id); err != nil {
+			return nil, fmt.Errorf("free the group's members: %w", err)
+		}
+		return []string{id}, nil
+	}
+	children, err := mr.monitorRepository.DescendantIDs(ctx, workspaceID, id)
+	if err != nil {
+		return nil, fmt.Errorf("find the group's members: %w", err)
+	}
+	return append([]string{id}, children...), nil
+}
+
+// deleteAll deletes a set of monitors backwards: DescendantIDs gives parents before what they hold,
+// so deleting in reverse takes the members of a group before the group.
+func (mr *MonitorServiceImpl) deleteAll(ctx context.Context, workspaceID workspace.ID, deleted []string) error {
+	for i := len(deleted) - 1; i >= 0; i-- {
+		if err := mr.deleteMonitorRecords(ctx, workspaceID, deleted[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// publishDeleted emits the monitor deleted events of a delete that has been committed.
+func (mr *MonitorServiceImpl) publishDeleted(ctx context.Context, deleted []string) {
 	for _, gone := range deleted {
 		if err := events.Publish(ctx, mr.eventBus, events.MonitorDeleted, gone); err != nil {
 			mr.logger.Errorw("Failed to publish monitor deleted event", "monitor_id", gone, "error", err)
 		}
 	}
-
-	return nil
 }
 
 // deleteMonitorRecords deletes one monitor's links, heartbeats, stats and row, inside the caller's

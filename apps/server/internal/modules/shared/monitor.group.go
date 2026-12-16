@@ -36,52 +36,71 @@ func GroupRollup(children []GroupChildStatus) (MonitorStatus, string) {
 		return MonitorStatusPending, "Group empty"
 	}
 
-	worst := MonitorStatusUp
-	var down, pending []string
-
+	rollup := groupRollup{worst: MonitorStatusUp}
 	for _, child := range children {
-		if !child.Active {
-			// Ignore inactive (=paused) children
-			continue
-		}
+		rollup.add(child)
+	}
+	return rollup.result()
+}
 
-		label := child.Name
-		if label == "" {
-			label = "#" + child.ID
-		}
+// groupRollup folds a group's members into the status and the message the group's check reports.
+type groupRollup struct {
+	worst   MonitorStatus
+	down    []string
+	pending []string
+}
 
-		if !child.HasBeat {
-			// A member that has never been checked keeps the group Pending, unless something is
-			// already Down
-			if worst == MonitorStatusUp {
-				worst = MonitorStatusPending
-			}
-			pending = append(pending, label)
-			continue
-		}
-
-		switch child.Status {
-		case MonitorStatusDown:
-			worst = MonitorStatusDown
-			down = append(down, label)
-		case MonitorStatusPending:
-			if worst != MonitorStatusDown {
-				worst = MonitorStatusPending
-			}
-			pending = append(pending, label)
-		}
+// add folds one member in: a paused member says nothing about the group, a member that has never been
+// checked keeps the group Pending unless something is already Down, and Down beats Pending.
+func (r *groupRollup) add(child GroupChildStatus) {
+	if !child.Active {
+		return
 	}
 
-	switch worst {
+	if !child.HasBeat {
+		r.raisePending()
+		r.pending = append(r.pending, child.label())
+		return
+	}
+
+	switch child.Status {
+	case MonitorStatusDown:
+		r.worst = MonitorStatusDown
+		r.down = append(r.down, child.label())
+	case MonitorStatusPending:
+		r.raisePending()
+		r.pending = append(r.pending, child.label())
+	}
+}
+
+// raisePending moves the group to Pending unless a member has already made it Down: Down beats
+// Pending beats Up.
+func (r *groupRollup) raisePending() {
+	if r.worst == MonitorStatusUp {
+		r.worst = MonitorStatusPending
+	}
+}
+
+// result is the status and the message of the members folded in so far.
+func (r *groupRollup) result() (MonitorStatus, string) {
+	switch r.worst {
 	case MonitorStatusUp:
 		return MonitorStatusUp, "All children up and running"
 	case MonitorStatusPending:
-		return MonitorStatusPending, "Pending child monitors: " + strings.Join(pending, ", ")
+		return MonitorStatusPending, "Pending child monitors: " + strings.Join(r.pending, ", ")
 	}
 
-	message := "Child monitors down: " + strings.Join(down, ", ")
-	if len(pending) > 0 {
-		message += "; pending: " + strings.Join(pending, ", ")
+	message := "Child monitors down: " + strings.Join(r.down, ", ")
+	if len(r.pending) > 0 {
+		message += "; pending: " + strings.Join(r.pending, ", ")
 	}
 	return MonitorStatusDown, message
+}
+
+// label is how a member is named in the message: its name, or its id when it has none.
+func (c GroupChildStatus) label() string {
+	if c.Name == "" {
+		return "#" + c.ID
+	}
+	return c.Name
 }
