@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MonitorMonitorResponseDto } from "@/api";
 import { groupDefaultValues, groupSchema } from "./schema";
 import { deserialize, serialize } from "./codec";
+import { defaultProbeIds, probeIdsOf } from "../shared/probe-support";
 
 // What the API returns for a group saved from the given request body
 const saved = (body: ReturnType<typeof serialize>): MonitorMonitorResponseDto => ({
@@ -65,5 +66,14 @@ describe("group monitor type", () => {
 
   it("creates a group with no channel at all", () => {
     expect(serialize(groupDefaultValues).notification_ids).toEqual([]);
+  });
+
+  // A group is checked by the server, which reads its members there, so it runs on no probe. On an
+  // install where a new monitor has to pick a probe (an instance admin creating one) the form would
+  // otherwise refuse to submit: it checks the probe list the type would run on, and a group has none.
+  it("runs on no probe, so the form submits with none picked", () => {
+    expect(probeIdsOf("group", ["probe-1"])).toEqual([]);
+    expect(defaultProbeIds("group", [])).toEqual([]);
+    expect(groupSchema.safeParse({ ...groupDefaultValues, probe_ids: [] }).success).toBe(true);
   });
 });

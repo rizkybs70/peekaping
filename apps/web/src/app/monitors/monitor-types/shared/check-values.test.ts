@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProbeProbeResponse } from "@/api/types.gen";
 import { monitorTypes, type MonitorFormValues } from "../registry";
+import { groupDefaultValues } from "../group/schema";
 import { checkMonitorValues } from "./check-values";
 import { INTERVAL_TOO_SHORT } from "./schema";
 
@@ -83,5 +84,20 @@ describe("checkMonitorValues, with the install's minimum check interval", () => 
   it("holds a push monitor to it too", async () => {
     const push = { ...monitorTypes.find((definition) => definition.type === "push")!.defaultValues, name: "Cron", probe_ids: ["local"], interval: 30, retry_interval: 60 } as MonitorFormValues;
     expect((await check(push, false, 60)).errors).toHaveProperty("interval");
+  });
+});
+
+// The server checks a group in its own process, where its members' heartbeats are, so a group runs on
+// no probe. On an install where a new monitor has to pick one (an instance admin creating it) the
+// form used to refuse to submit a group, since the type it would run on holds no probe.
+describe("checkMonitorValues, for a group", () => {
+  const group = { ...groupDefaultValues, name: "Group", probe_ids: [] } as MonitorFormValues;
+
+  it("needs no probe, even where a new monitor would have to pick one", async () => {
+    expect((await check(group, false)).errors).toEqual({});
+  });
+
+  it("runs on no probe whatever the form held", async () => {
+    expect((await check({ ...group, probe_ids: ["web-only"] } as MonitorFormValues, false)).errors).toEqual({});
   });
 });

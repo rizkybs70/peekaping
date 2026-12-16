@@ -130,6 +130,14 @@ describe("monitor type registry", () => {
           expect(thresholdIssues(3)).toHaveLength(0);
           return;
         }
+        if (type === "group") {
+          // A group runs on no probe either, so "at least N" has no N to be: the form refuses the
+          // rule at any N, which is what the server would answer too
+          for (const location_threshold of [1, 2, 3, 0, null, "2"]) {
+            expect(thresholdIssues(location_threshold)).toHaveLength(1);
+          }
+          return;
+        }
         expect(thresholdIssues(3)).toHaveLength(1);
         expect(thresholdIssues(0)).toHaveLength(1);
         expect(thresholdIssues(null)).toHaveLength(1);
@@ -181,6 +189,12 @@ describe("monitor type registry", () => {
 
       it("refuses a monitor on no probe", () => {
         const result = definition.schema.safeParse({ ...definition.defaultValues, probe_ids: [] });
+        if (type === "group") {
+          // Except a group, which keeps no probe row at all: the server reads its members in its own
+          // process, so the form has no probe to ask for
+          expect(result.success).toBe(true);
+          return;
+        }
         expect(result.success).toBe(false);
         expect(result.error?.issues.some((issue) => issue.path[0] === "probe_ids")).toBe(true);
       });
