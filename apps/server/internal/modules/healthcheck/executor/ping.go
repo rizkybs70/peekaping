@@ -43,7 +43,18 @@ var (
 type packetConn interface {
 	ReadFrom(b []byte) (int, net.Addr, error)
 	WriteTo(b []byte, dst net.Addr) (int, error)
+	SetReadDeadline(t time.Time) error
+	Close() error
 }
+
+// echoesNeeded is how many replies make a check successful. Kuma hands its monitor's ping_count to
+// the ping command as -c, which counts the probes that have to be answered rather than the packets
+// sent, and every ping monitor it runs here has that at 1: the first reply wins.
+const echoesNeeded = 1
+
+// echoIntervalDefault is how often an unanswered check sends another echo. It is the ping command's
+// own default interval, which is the pace Kuma's ping runs at.
+const echoIntervalDefault = time.Second
 
 type PingConfig struct {
 	Host       string `json:"host" validate:"required" example:"example.com"`
@@ -53,11 +64,25 @@ type PingConfig struct {
 type PingExecutor struct {
 	guarded
 	logger *zap.SugaredLogger
+
+	// listen opens the socket an echo exchange runs on. It is a field so a test can hand over one of
+	// its own.
+	listen func(v6 bool) (packetConn, bool, error)
+	// echoInterval is how often an unanswered check sends another echo; zero means the ping command's
+	// own interval.
+	echoInterval time.Duration
 }
 
 func NewPingExecutor(logger *zap.SugaredLogger) *PingExecutor {
 	return &PingExecutor{
 		logger: logger,
+		listen: func(v6 bool) (packetConn, bool, error) {
+			conn, dgram, err := listenICMP(v6)
+			if err != nil {
+				return nil, false, err
+			}
+			return conn, dgram, nil
+		},
 	}
 }
 
@@ -189,9 +214,10 @@ func (p *PingExecutor) Execute(ctx context.Context, m *Monitor, proxyModel *Prox
 	}
 }
 
-// tryNativePing resolves host, sends one ICMP echo request and waits for its
-// reply. All of that has to fit in the timeout or the context deadline,
-// whichever comes first.
+// tryNativePing resolves host and runs one check's echoes on an ICMP socket: an echo request goes
+// out every interval until enough of them are answered or the timeout runs out, as the ping command
+// Kuma runs does. All of that has to fit in the timeout or the context deadline, whichever comes
+// first.
 func (p *PingExecutor) tryNativePing(ctx context.Context, host string, packetSize int, timeout time.Duration) (bool, time.Duration, error) {
 	start := time.Now()
 	deadline := pingDeadline(ctx, start, timeout)
@@ -204,22 +230,21 @@ func (p *PingExecutor) tryNativePing(ctx context.Context, host string, packetSiz
 	}
 	v6 := dst.IP.To4() == nil
 
-	conn, dgram, err := listenICMP(v6)
+	conn, dgram, err := p.listen(v6)
 	if err != nil {
 		return false, 0, err
+	}
+	if conn == nil {
+		return false, 0, errNoICMPSocket
 	}
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 
-	if err := conn.SetDeadline(deadline); err != nil {
-		return false, 0, fmt.Errorf("failed to set ICMP socket deadline: %v", err)
-	}
-
 	// packetSize represents the data payload size (like ping -s flag)
 	data := make([]byte, max(packetSize, 0))
 	copy(data, []byte("Peekaping"))
-	req := &icmp.Echo{ID: echoID, Seq: int(uint16(echoSeq.Add(1))), Data: data}
+	req := &icmp.Echo{ID: echoID, Data: data}
 
 	var target net.Addr = dst
 	if dgram {
@@ -229,10 +254,21 @@ func (p *PingExecutor) tryNativePing(ctx context.Context, host string, packetSiz
 	// delivers replies that carry it, so the reply's ID won't match ours.
 	checkID := !dgram || runtime.GOOS != "linux"
 
-	p.logger.Debugf("Native ping: host=%s, ip=%s, dgram=%t, dataSize=%d, totalPacketSize=%d", host, dst, dgram, len(data), len(data)+8)
+	p.logger.Debugf("Native ping: host=%s, ip=%s, dgram=%t, dataSize=%d, totalPacketSize=%d, interval=%v", host, dst, dgram, len(data), len(data)+8, p.echoIntervalOrDefault())
 
-	rtt, err := exchangeEcho(conn, target, req, v6, checkID)
+	replies, rtt, err := exchangeEchoes(ctx, conn, target, req, v6, checkID, echoesNeeded, p.echoIntervalOrDefault(), deadline)
+	if err != nil {
+		p.logger.Debugf("Native ping: host=%s, echoes=%d, %v", host, replies, err)
+	}
 	return echoOutcome(ctx, dst, rtt, err, start, deadline)
+}
+
+// echoIntervalOrDefault is how often this executor sends an echo while it waits for a reply
+func (p *PingExecutor) echoIntervalOrDefault() time.Duration {
+	if p.echoInterval <= 0 {
+		return echoIntervalDefault
+	}
+	return p.echoInterval
 }
 
 // pingDeadline is when a ping that starts now has to be answered by: the timeout from start, or
@@ -302,32 +338,96 @@ func listenICMP(v6 bool) (*icmp.PacketConn, bool, error) {
 	return nil, false, err
 }
 
-// exchangeEcho sends req to dst and returns the round-trip time of its reply.
-// Packets that aren't the reply to req are skipped until conn's deadline.
-func exchangeEcho(conn packetConn, dst net.Addr, req *icmp.Echo, v6, checkID bool) (time.Duration, error) {
+// exchangeEchoes runs one check's echoes the way the ping command Kuma runs does: `ping -c <needed>
+// -w <deadline>`, where -c counts the probes that have to be answered, not the packets that are
+// sent. An echo request goes out every interval until enough replies have come back, the deadline
+// passes, or the socket fails, and the round trip is the one of the first answered echo, which is
+// the time Kuma reports. Sends are paced by the interval and stop with the deadline, so the
+// exchange cannot outlast the check.
+func exchangeEchoes(ctx context.Context, conn packetConn, dst net.Addr, req *icmp.Echo, v6, checkID bool, needed int, interval time.Duration, deadline time.Time) (int, time.Duration, error) {
 	requestType, replyType, proto := echoTypes(v6)
-
-	msg, err := (&icmp.Message{Type: requestType, Body: req}).Marshal(nil)
-	if err != nil {
-		return 0, fmt.Errorf("failed to marshal ICMP message: %v", err)
+	if interval <= 0 {
+		interval = echoIntervalDefault
+	}
+	if needed < 1 {
+		needed = 1
 	}
 
-	start := time.Now()
-	if _, err := conn.WriteTo(msg, dst); err != nil {
-		return 0, fmt.Errorf("failed to send ICMP packet: %v", err)
-	}
+	buf := make([]byte, max(1500, len(req.Data)+60))
+	sentAt := make(map[int]time.Time, 4)
+	replies, first := 0, time.Duration(0)
+	next := time.Now()
 
-	buf := make([]byte, max(1500, len(msg)+60))
 	for {
-		n, peer, err := conn.ReadFrom(buf)
-		if err != nil {
-			return 0, err
+		now := time.Now()
+		if !now.Before(deadline) {
+			// Kuma's ping reports a host as alive when any probe was answered, whatever the packet
+			// count it was asked for, so one reply is enough at the deadline
+			if replies > 0 {
+				return replies, first, nil
+			}
+			return replies, first, os.ErrDeadlineExceeded
 		}
+
+		if !now.Before(next) {
+			seq := int(uint16(echoSeq.Add(1)))
+			msg, err := (&icmp.Message{Type: requestType, Body: &icmp.Echo{ID: req.ID, Seq: seq, Data: req.Data}}).Marshal(nil)
+			if err != nil {
+				return replies, first, fmt.Errorf("failed to marshal ICMP message: %v", err)
+			}
+			if _, err := conn.WriteTo(msg, dst); err != nil {
+				return replies, first, fmt.Errorf("failed to send ICMP packet: %v", err)
+			}
+			sentAt[seq] = time.Now()
+			next = now.Add(interval)
+		}
+
+		// Wait for a reply until the sooner of the next echo and the check deadline, so a lost echo
+		// is followed by another one instead of by silence.
+		waitUntil := next
+		if waitUntil.After(deadline) {
+			waitUntil = deadline
+		}
+		if err := conn.SetReadDeadline(waitUntil); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return replies, first, ctxErr
+			}
+			return replies, first, fmt.Errorf("failed to set ICMP socket deadline: %v", err)
+		}
+
+		n, peer, err := conn.ReadFrom(buf)
+		switch {
+		case err == nil:
+		case ctx.Err() != nil:
+			return replies, first, ctx.Err()
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			if time.Now().Before(deadline) {
+				continue
+			}
+			if replies > 0 {
+				return replies, first, nil
+			}
+			return replies, first, os.ErrDeadlineExceeded
+		default:
+			return replies, first, err
+		}
+
 		echo, ok := parseEchoReply(proto, replyType, buf[:n])
-		if !ok || !answersRequest(echo, req, checkID, peer, dst) {
+		if !ok {
 			continue
 		}
-		return time.Since(start), nil
+		sent, ours := sentAt[echo.Seq]
+		if !ours || (checkID && echo.ID != req.ID) || !sameIP(peer, dst) {
+			continue
+		}
+		delete(sentAt, echo.Seq)
+		replies++
+		if replies == 1 {
+			first = time.Since(sent)
+		}
+		if replies >= needed {
+			return replies, first, nil
+		}
 	}
 }
 
@@ -351,12 +451,7 @@ func parseEchoReply(proto int, replyType icmp.Type, packet []byte) (*icmp.Echo, 
 	return echo, ok
 }
 
-// answersRequest reports whether the echo reply, which came from peer, is the reply to req sent to
-// dst. checkID is false where the kernel rewrites the ID.
-func answersRequest(echo, req *icmp.Echo, checkID bool, peer, dst net.Addr) bool {
-	return echo.Seq == req.Seq && (!checkID || echo.ID == req.ID) && sameIP(peer, dst)
-}
-
+// sameIP reports whether two addresses hold the same IP
 func sameIP(a, b net.Addr) bool {
 	ipA, ipB := addrIP(a), addrIP(b)
 	return ipA != nil && ipA.Equal(ipB)

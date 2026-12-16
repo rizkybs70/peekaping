@@ -143,12 +143,17 @@ func (c *failingPacketConn) ReadFrom([]byte) (int, net.Addr, error) {
 	return 0, nil, c.readErr
 }
 
-func TestExchangeEcho_Failures(t *testing.T) {
+func (c *failingPacketConn) SetReadDeadline(time.Time) error { return nil }
+
+func (c *failingPacketConn) Close() error { return nil }
+
+func TestExchangeEchoes_Failures(t *testing.T) {
 	dst := &net.IPAddr{IP: net.ParseIP("192.0.2.1")}
 	req := &icmp.Echo{ID: 7, Seq: 42, Data: []byte("Peekaping")}
+	deadline := time.Now().Add(time.Second)
 
 	t.Run("the packet can't be sent", func(t *testing.T) {
-		_, err := exchangeEcho(&failingPacketConn{writeErr: errors.New("network is unreachable")}, dst, req, false, true)
+		_, _, err := exchangeEchoes(context.Background(), &failingPacketConn{writeErr: errors.New("network is unreachable")}, dst, req, false, true, 1, time.Millisecond, deadline)
 
 		assert.EqualError(t, err, "failed to send ICMP packet: network is unreachable")
 	})
@@ -156,19 +161,20 @@ func TestExchangeEcho_Failures(t *testing.T) {
 	t.Run("the socket fails while waiting", func(t *testing.T) {
 		readErr := errors.New("socket closed")
 
-		_, err := exchangeEcho(&failingPacketConn{readErr: readErr}, dst, req, false, true)
+		_, _, err := exchangeEchoes(context.Background(), &failingPacketConn{readErr: readErr}, dst, req, false, true, 1, time.Millisecond, deadline)
 
 		assert.Same(t, readErr, err)
 	})
 
-	t.Run("a reply that is not an echo", func(t *testing.T) {
+	t.Run("a reply that is not an echo is not an answer", func(t *testing.T) {
 		unreachable, err := (&icmp.Message{Type: ipv4.ICMPTypeDestinationUnreachable, Body: &icmp.DstUnreach{Data: []byte("x")}}).Marshal(nil)
 		require.NoError(t, err)
-		conn := &fakePacketConn{packets: []fakePacket{{unreachable, dst}}}
+		conn := newScriptedConn(false, dst, neverAnswered())
+		conn.pending = []scheduledReply{{at: time.Now(), packet: unreachable, from: dst}}
 
-		_, err = exchangeEcho(conn, dst, req, false, true)
+		replies, _, err := exchangeEchoes(context.Background(), conn, dst, req, false, true, 1, time.Millisecond, time.Now().Add(30*time.Millisecond))
 
 		assert.ErrorIs(t, err, os.ErrDeadlineExceeded)
-		assert.Empty(t, conn.packets)
+		assert.Zero(t, replies)
 	})
 }
