@@ -133,4 +133,55 @@ describe("orderMonitorsForList", () => {
     );
     expect(rows.map((row) => [row.monitor.id, row.depth])).toEqual([["group-1", 0]]);
   });
+
+  it("puts the groups above the standalone monitors, whatever the API sent first", () => {
+    const rows = orderMonitorsForList([
+      monitor("aaa-standalone", "http", null, "aaa standalone"),
+      monitor("zzz-group", "group", null, "zzz group"),
+    ]);
+    expect(rows.map((row) => row.monitor.id)).toEqual(["zzz-group", "aaa-standalone"]);
+  });
+
+  it("puts a nested group above the monitors beside it in its parent", () => {
+    const rows = orderMonitorsForList(
+      [
+        monitor("outer", "group", null, "Outer"),
+        monitor("aaa-member", "http", "outer", "aaa member"),
+        monitor("zzz-inner", "group", "outer", "zzz inner"),
+      ],
+      new Set(["outer"])
+    );
+    expect(rows.map((row) => [row.monitor.id, row.depth])).toEqual([
+      ["outer", 0],
+      ["zzz-inner", 1],
+      ["aaa-member", 1],
+    ]);
+  });
+
+  it("keeps the groups first even when a group is paused and a monitor is running", () => {
+    const rows = orderMonitorsForList([
+      { ...monitor("standalone", "http", null, "aaa running"), active: true },
+      { ...monitor("paused-group", "group", null, "zzz paused group"), active: false },
+    ]);
+    expect(rows.map((row) => row.monitor.id)).toEqual(["paused-group", "standalone"]);
+  });
+
+  it("draws the same order however the monitors are sent", () => {
+    const tree = [
+      monitor("group-1", "group", null, "Group"),
+      monitor("standalone", "http", null, "Standalone"),
+      monitor("inner", "group", "group-1", "Inner"),
+      monitor("member", "http", "group-1", "Member"),
+    ];
+    const expanded = new Set(["group-1", "inner"]);
+    const draw = (monitors: MonitorMonitorResponseDto[]) =>
+      orderMonitorsForList(monitors, expanded).map((row) => [row.monitor.id, row.depth]);
+    expect(draw([...tree].reverse())).toEqual(draw(tree));
+    expect(draw(tree)).toEqual([
+      ["group-1", 0],
+      ["inner", 1],
+      ["member", 1],
+      ["standalone", 0],
+    ]);
+  });
 });

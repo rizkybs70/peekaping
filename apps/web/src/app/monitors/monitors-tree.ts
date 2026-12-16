@@ -76,16 +76,26 @@ export const groupPathLabel = (
   group: MonitorMonitorResponseDto
 ): string => [...monitorGroupPath(monitors, idOf(group)), group.name ?? idOf(group)].join(" / ");
 
-// The order a group's members are listed in, as in Uptime Kuma: the ones that are running come
-// first, then by name. Uptime Kuma also sorts by a weight this model has no field for, so that part
-// is left out.
-const inListOrder = (members: MonitorMonitorResponseDto[]): MonitorMonitorResponseDto[] =>
-  [...members].sort((a, b) => {
-    const activeA = a.active === false ? 1 : 0;
-    const activeB = b.active === false ? 1 : 0;
-    if (activeA !== activeB) return activeA - activeB;
-    return (a.name ?? "").localeCompare(b.name ?? "");
-  });
+// The order monitors are listed in at one level, whatever order the API sent them in: a group
+// first, so that each group and everything it holds sit together above the standalone monitors,
+// then the ones that are running, then by name. Uptime Kuma sorts on active, then on weight
+// (highest first, and every monitor it creates gets 2000), then on name, so it has no group-first
+// rule of its own and this model has no weight column: the type is the first key here, on purpose,
+// and the name keeps the order the same between loads.
+const listOrder = (a: MonitorMonitorResponseDto, b: MonitorMonitorResponseDto): number => {
+  const groupA = a.type === "group" ? 0 : 1;
+  const groupB = b.type === "group" ? 0 : 1;
+  if (groupA !== groupB) return groupA - groupB;
+  const activeA = a.active === false ? 1 : 0;
+  const activeB = b.active === false ? 1 : 0;
+  if (activeA !== activeB) return activeA - activeB;
+  return (a.name ?? "").localeCompare(b.name ?? "");
+};
+
+// A level's monitors in that order, without touching the array that was given
+export const inListOrder = (
+  monitors: MonitorMonitorResponseDto[]
+): MonitorMonitorResponseDto[] => [...monitors].sort(listOrder);
 
 export interface MonitorListRow {
   monitor: MonitorMonitorResponseDto;
@@ -98,10 +108,11 @@ export interface MonitorListRow {
 }
 
 // The monitors list as a tree: a group's members directly under it, indented one level each, and
-// only when the group is expanded (a group with members starts folded). A member whose group isn't
-// in the loaded pages, or doesn't belong to one, stays top-level so that it never disappears from
-// the list, and the load order is kept within each level. A cycle in the data is shown once, not
-// followed.
+// only when the group is expanded (a group with members starts folded). Each level is ordered by
+// inListOrder, so the groups come before the standalone monitors and the order is the same however
+// the API sent the monitors. A member whose group isn't in the loaded pages, or doesn't belong to
+// one, stays top-level so that it never disappears from the list. A cycle in the data is shown
+// once, not followed.
 export const orderMonitorsForList = (
   monitors: MonitorMonitorResponseDto[],
   expanded: ReadonlySet<string> = new Set()
@@ -129,6 +140,6 @@ export const orderMonitorsForList = (
     for (const child of children) walk(child, depth + 1);
   };
 
-  for (const monitor of topLevel) walk(monitor, 0);
+  for (const monitor of inListOrder(topLevel)) walk(monitor, 0);
   return rows;
 };
