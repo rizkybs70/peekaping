@@ -15,95 +15,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
-	"golang.org/x/net/icmp"
-	"golang.org/x/net/ipv4"
-	"golang.org/x/net/ipv6"
 )
 
-type fakePacket struct {
-	data []byte
-	from net.Addr
-}
-
-// fakePacketConn replays packets in order, then times out like a socket deadline.
-type fakePacketConn struct {
-	packets []fakePacket
-}
-
-func (c *fakePacketConn) WriteTo(b []byte, _ net.Addr) (int, error) {
-	return len(b), nil
-}
-
-func (c *fakePacketConn) ReadFrom(b []byte) (int, net.Addr, error) {
-	if len(c.packets) == 0 {
-		return 0, nil, os.ErrDeadlineExceeded
-	}
-	p := c.packets[0]
-	c.packets = c.packets[1:]
-	return copy(b, p.data), p.from, nil
-}
-
-func echoPacket(t *testing.T, typ icmp.Type, id, seq int) []byte {
-	t.Helper()
-	b, err := (&icmp.Message{Type: typ, Body: &icmp.Echo{ID: id, Seq: seq, Data: []byte("Peekaping")}}).Marshal(nil)
-	require.NoError(t, err)
-	return b
-}
-
-func TestExchangeEcho_SkipsPacketsThatAreNotItsReply(t *testing.T) {
-	dst := &net.IPAddr{IP: net.ParseIP("192.0.2.1")}
-	otherHost := &net.IPAddr{IP: net.ParseIP("192.0.2.2")}
-	req := &icmp.Echo{ID: 7, Seq: 42, Data: []byte("Peekaping")}
-
-	foreign := []fakePacket{
-		{echoPacket(t, ipv4.ICMPTypeEcho, 7, 42), dst},            // our own request, looped back
-		{echoPacket(t, ipv4.ICMPTypeEchoReply, 7, 42), otherHost}, // same ID and seq from another host
-		{echoPacket(t, ipv4.ICMPTypeEchoReply, 7, 43), dst},       // another request to the same host
-		{echoPacket(t, ipv4.ICMPTypeEchoReply, 8, 42), dst},       // another process
-		{[]byte{0x00}, dst}, // not an ICMP message
-	}
-
-	t.Run("times out when only other packets arrive", func(t *testing.T) {
-		conn := &fakePacketConn{packets: foreign}
-		_, err := exchangeEcho(conn, dst, req, false, true)
-		assert.ErrorIs(t, err, os.ErrDeadlineExceeded)
-	})
-
-	t.Run("returns when its reply arrives", func(t *testing.T) {
-		packets := append(append([]fakePacket{}, foreign...), fakePacket{echoPacket(t, ipv4.ICMPTypeEchoReply, 7, 42), dst})
-		conn := &fakePacketConn{packets: packets}
-		_, err := exchangeEcho(conn, dst, req, false, true)
-		assert.NoError(t, err)
-		assert.Empty(t, conn.packets)
-	})
-}
-
-func TestExchangeEcho_IgnoresIDRewrittenByKernel(t *testing.T) {
-	dst := &net.UDPAddr{IP: net.ParseIP("192.0.2.1")}
-	req := &icmp.Echo{ID: 7, Seq: 42, Data: []byte("Peekaping")}
-	conn := &fakePacketConn{packets: []fakePacket{
-		{echoPacket(t, ipv4.ICMPTypeEchoReply, 31337, 41), dst},
-		{echoPacket(t, ipv4.ICMPTypeEchoReply, 31337, 42), dst},
-	}}
-
-	_, err := exchangeEcho(conn, dst, req, false, false)
-	assert.NoError(t, err)
-	assert.Empty(t, conn.packets)
-}
-
-func TestExchangeEcho_IPv6(t *testing.T) {
-	dst := &net.IPAddr{IP: net.ParseIP("2001:db8::1")}
-	req := &icmp.Echo{ID: 7, Seq: 42, Data: []byte("Peekaping")}
-
-	conn := &fakePacketConn{packets: []fakePacket{
-		{echoPacket(t, ipv6.ICMPTypeEchoRequest, 7, 42), dst},
-		{echoPacket(t, ipv6.ICMPTypeEchoReply, 7, 42), &net.IPAddr{IP: net.ParseIP("2001:db8::2")}},
-		{echoPacket(t, ipv6.ICMPTypeEchoReply, 7, 42), dst},
-	}}
-	_, err := exchangeEcho(conn, dst, req, true, true)
-	assert.NoError(t, err)
-	assert.Empty(t, conn.packets)
-}
+// The echo exchange itself is tested in ping_multiecho_test.go, on a scripted socket.
 
 func TestResolvePingTarget(t *testing.T) {
 	tests := []struct {

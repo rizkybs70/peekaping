@@ -27,14 +27,16 @@ type sqlModel struct {
 
 	ID string `bun:"id,pk"`
 	// WorkspaceID is set when the monitor is created and never changes
-	WorkspaceID    string `bun:"workspace_id,notnull"`
-	Type           string `bun:"type,notnull"`
-	Name           string `bun:"name,notnull"`
-	Interval       int    `bun:"interval,notnull"`
-	Timeout        int    `bun:"timeout,notnull"`
-	MaxRetries     int    `bun:"max_retries,notnull"`
-	RetryInterval  int    `bun:"retry_interval,notnull"`
-	ResendInterval int    `bun:"resend_interval,notnull"`
+	WorkspaceID string `bun:"workspace_id,notnull"`
+	Type        string `bun:"type,notnull"`
+	// ParentID is the group this monitor belongs to, NULL for a top-level monitor
+	ParentID       *string `bun:"parent_id"`
+	Name           string  `bun:"name,notnull"`
+	Interval       int     `bun:"interval,notnull"`
+	Timeout        int     `bun:"timeout,notnull"`
+	MaxRetries     int     `bun:"max_retries,notnull"`
+	RetryInterval  int     `bun:"retry_interval,notnull"`
+	ResendInterval int     `bun:"resend_interval,notnull"`
 	// LocationRule is any, all or at_least. LocationThreshold is set with at_least and NULL otherwise.
 	LocationRule      string               `bun:"location_rule,notnull"`
 	LocationThreshold *int                 `bun:"location_threshold"`
@@ -407,6 +409,7 @@ func toDomainModelFromSQL(sm *sqlModel) *Model {
 		ID:                sm.ID,
 		WorkspaceID:       workspace.ID(sm.WorkspaceID),
 		Type:              sm.Type,
+		ParentID:          sm.ParentID,
 		Name:              sm.Name,
 		Interval:          sm.Interval,
 		Timeout:           sm.Timeout,
@@ -448,6 +451,7 @@ func toSQLModel(m *Model) *sqlModel {
 		ID:                m.ID,
 		WorkspaceID:       string(m.WorkspaceID),
 		Type:              m.Type,
+		ParentID:          m.ParentID,
 		Name:              m.Name,
 		Interval:          m.Interval,
 		Timeout:           m.Timeout,
@@ -546,9 +550,10 @@ func (r *SQLRepositoryImpl) Create(ctx context.Context, workspaceID workspace.ID
 		r.overLimitCache.forget()
 	}
 
-	// A monitor without probes runs on the local one
+	// A group is never checked, so it takes no probe row at all. Any other monitor without probes
+	// runs on the local one.
 	probeIDs := monitor.ProbeIDs
-	if len(probeIDs) == 0 {
+	if monitor.Type != shared.MonitorTypeGroup && len(probeIDs) == 0 {
 		probeIDs = []string{shared.LocalProbeID}
 	}
 	if err := r.replaceProbes(ctx, sm.ID, probeIDs); err != nil {
@@ -640,6 +645,8 @@ func (r *SQLRepositoryImpl) AddProbeToAllAnyWorkspace(ctx context.Context, probe
 func assignCandidates(db bun.IDB, probeID string, supportedTypes []string) *bun.SelectQuery {
 	query := db.NewSelect().Model((*sqlModel)(nil)).
 		Where("m.type <> ?", pushType).
+		// A group is never checked, so no probe is assigned to it
+		Where("m.type <> ?", shared.MonitorTypeGroup).
 		Where("NOT EXISTS (SELECT 1 FROM monitor_probes WHERE monitor_id = m.id AND probe_id = ?)", probeID)
 	if len(supportedTypes) > 0 {
 		query = query.Where("m.type IN (?)", bun.In(supportedTypes))
@@ -906,6 +913,87 @@ func (r *SQLRepositoryImpl) ResetLocations(ctx context.Context, workspaceID work
 	})
 }
 
+// FreeGroupMembers clears the parent of a group's members, so that they become top-level monitors
+// rather than members of a group that is gone.
+func (r *SQLRepositoryImpl) FreeGroupMembers(ctx context.Context, workspaceID workspace.ID, groupID string) error {
+	_, err := dbtx.DB(ctx, r.db).NewUpdate().Model((*sqlModel)(nil)).
+		Set("parent_id = ?", nil).
+		Set("updated_at = ?", time.Now().UTC()).
+		Where("parent_id = ?", groupID).
+		Where("workspace_id = ?", string(workspaceID)).
+		Exec(ctx)
+	return err
+}
+
+// DescendantIDs walks the parent links down from the group in one read of the workspace's tree, and
+// returns what it holds parents before their own children: the monitors a recursive delete takes
+// with it. A cycle that had slipped into the data ends the walk rather than looping it.
+func (r *SQLRepositoryImpl) DescendantIDs(ctx context.Context, workspaceID workspace.ID, groupID string) ([]string, error) {
+	var rows []struct {
+		ID       string  `bun:"id"`
+		ParentID *string `bun:"parent_id"`
+	}
+	if err := dbtx.DB(ctx, r.db).NewSelect().Model((*sqlModel)(nil)).Column("id", "parent_id").
+		Where("workspace_id = ?", string(workspaceID)).
+		Scan(ctx, &rows); err != nil {
+		return nil, err
+	}
+	children := make(map[string][]string, len(rows))
+	for _, row := range rows {
+		if row.ParentID != nil {
+			children[*row.ParentID] = append(children[*row.ParentID], row.ID)
+		}
+	}
+	var ids []string
+	queue := []string{groupID}
+	for len(queue) > 0 && len(ids) < len(rows) {
+		current := queue[0]
+		queue = queue[1:]
+		for _, child := range children[current] {
+			ids = append(ids, child)
+			queue = append(queue, child)
+		}
+	}
+	return ids, nil
+}
+
+// groupChildRow is one member of a group as the group's check reads it: the member's name and
+// whether it is active, and the status of its last heartbeat, absent when it has none
+type groupChildRow struct {
+	ID     string `bun:"id"`
+	Name   string `bun:"name"`
+	Active bool   `bun:"active"`
+	Status *int   `bun:"status"`
+}
+
+// GroupChildren reads the members of a group monitor with the status of each one's last heartbeat,
+// in the members' creation order: Uptime Kuma reads its children in the order the table gives them,
+// which for a table whose ids are not sequential this keeps. A member with no heartbeat has no
+// status, and the rollup reads it as pending.
+func (r *SQLRepositoryImpl) GroupChildren(ctx context.Context, workspaceID workspace.ID, groupID string) ([]shared.GroupChildStatus, error) {
+	var rows []groupChildRow
+	if err := dbtx.DB(ctx, r.db).NewSelect().
+		Model((*sqlModel)(nil)).
+		ColumnExpr("m.id AS id, m.name AS name, m.active AS active").
+		ColumnExpr("(SELECT h.status FROM heartbeats AS h WHERE h.monitor_id = m.id ORDER BY h.time DESC, h.id DESC LIMIT 1) AS status").
+		Where("m.parent_id = ?", groupID).
+		Where("m.workspace_id = ?", string(workspaceID)).
+		OrderExpr("m.created_at ASC, m.id ASC").
+		Scan(ctx, &rows); err != nil {
+		return nil, err
+	}
+
+	children := make([]shared.GroupChildStatus, len(rows))
+	for i, row := range rows {
+		children[i] = shared.GroupChildStatus{ID: row.ID, Name: row.Name, Active: row.Active}
+		if row.Status != nil {
+			children[i].HasBeat = true
+			children[i].Status = shared.MonitorStatus(*row.Status)
+		}
+	}
+	return children, nil
+}
+
 // requireOneRow turns a write that changed no row into ErrMonitorNotFound: the monitor doesn't
 // exist, or belongs to another workspace, and the caller can't tell which
 func requireOneRow(result sql.Result, err error, id string) error {
@@ -966,7 +1054,8 @@ func (r *SQLRepositoryImpl) toDomainModels(ctx context.Context, sms []*sqlModel)
 		}
 	}
 	for _, model := range models {
-		if len(model.ProbeIDs) == 0 {
+		// A group runs on no probe. Any other monitor without a row runs on the local one.
+		if len(model.ProbeIDs) == 0 && model.Type != shared.MonitorTypeGroup {
 			model.ProbeIDs = []string{shared.LocalProbeID}
 			model.Locations = []shared.MonitorLocation{localLocation()}
 		}
@@ -1162,9 +1251,13 @@ func (r *SQLRepositoryImpl) FindActiveByProbeAnyWorkspace(ctx context.Context, p
 	}
 	query = query.Where("m.active = ?", true)
 	if probeID == shared.LocalProbeID {
-		// A monitor without a row runs on the local probe (see toDomainModels)
-		query = query.Where("(m.id IN (SELECT monitor_id FROM monitor_probes WHERE probe_id = ?) OR NOT EXISTS (SELECT 1 FROM monitor_probes WHERE monitor_id = m.id))", probeID)
+		// A monitor without a row runs on the local probe (see toDomainModels), and a group always
+		// does: its check reads this server's store, so the server's own scheduler runs it
+		query = query.Where("(m.id IN (SELECT monitor_id FROM monitor_probes WHERE probe_id = ?) OR NOT EXISTS (SELECT 1 FROM monitor_probes WHERE monitor_id = m.id) OR m.type = ?)", probeID, shared.MonitorTypeGroup)
 	} else {
+		// A group's check reads the monitors it holds from this server's store, so it never runs
+		// on a probe, whatever row it has: the scheduler of the server itself runs it
+		query = query.Where("m.type <> ?", shared.MonitorTypeGroup)
 		query = query.Where("m.id IN (SELECT monitor_id FROM monitor_probes WHERE probe_id = ?)", probeID)
 	}
 	err = query.

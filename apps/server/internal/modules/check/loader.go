@@ -101,7 +101,7 @@ func (l *Loader) Load(ctx context.Context, monitorID string) (*Job, error) {
 		return nil, err
 	}
 
-	isUnderMaintenance, err := l.isUnderMaintenance(ctx, monitorID)
+	isUnderMaintenance, err := l.isUnderMaintenance(ctx, mon)
 	if err != nil {
 		l.logger.Errorw("Failed to check if monitor is under maintenance", "monitor_id", monitorID, "error", err)
 		return nil, err
@@ -176,7 +176,38 @@ func (l *Loader) loadLatestHeartbeat(ctx context.Context, loaded *Job) {
 	}
 }
 
-func (l *Loader) isUnderMaintenance(ctx context.Context, monitorID string) (bool, error) {
+// maxMaintenanceDepth bounds the walk up a monitor's groups: a cycle that had slipped into the data
+// ends it rather than looping
+const maxMaintenanceDepth = 64
+
+func (l *Loader) isUnderMaintenance(ctx context.Context, mon *shared.Monitor) (bool, error) {
+	covered, err := l.coveredByAMaintenance(ctx, mon.ID)
+	if err != nil || covered {
+		return covered, err
+	}
+	// A window on a group covers everything it holds, however deep (Uptime Kuma: a maintenance
+	// window of a parent group is inherited by its children), so a monitor is under maintenance
+	// when a window covers a group it is in
+	parentID := mon.ParentID
+	for depth := 0; parentID != nil && depth < maxMaintenanceDepth; depth++ {
+		covered, err := l.coveredByAMaintenance(ctx, *parentID)
+		if err != nil || covered {
+			return covered, err
+		}
+		parent, err := l.monitorService.FindByIDAnyWorkspace(ctx, *parentID)
+		if err != nil {
+			return false, fmt.Errorf("failed to find the group %s: %w", *parentID, err)
+		}
+		if parent == nil {
+			return false, nil
+		}
+		parentID = parent.ParentID
+	}
+	return false, nil
+}
+
+// coveredByAMaintenance is whether a maintenance window assigned to the monitor is running now
+func (l *Loader) coveredByAMaintenance(ctx context.Context, monitorID string) (bool, error) {
 	maintenances, err := l.maintenanceService.GetMaintenancesByMonitorIDAnyWorkspace(ctx, monitorID)
 	if err != nil {
 		return false, err

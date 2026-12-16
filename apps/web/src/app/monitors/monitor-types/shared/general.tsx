@@ -5,6 +5,7 @@ import { TypographyH4 } from "@/components/ui/typography";
 import { useLocalizedTranslation } from "@/hooks/useTranslation";
 import { getMonitorType, type MonitorFormValues } from "../registry";
 import { useMonitorTypeOptions } from "./type-options";
+import ParentGroup from "./parent-group";
 import { useMonitorFormContext } from "../../context/monitor-form-context";
 import { useMinCheckInterval } from "@/hooks/useMinCheckInterval";
 import { withMinimumIntervals } from "./intervals-support";
@@ -78,6 +79,8 @@ const General = () => {
           </FormItem>
         )}
       />
+
+      <ParentGroup />
     </>
   );
 };

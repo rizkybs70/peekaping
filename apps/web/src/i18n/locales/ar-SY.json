@@ -944,6 +944,12 @@
           "selected_channels": "قنوات الإشعارات المختارة",
           "title": "قنوات الإشعارات"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "تعمل المراقبة على كل مسبار تختاره، وتعرض نتائج كل منها كموقع.",
           "label": "المسبار",
@@ -1030,7 +1036,8 @@
         "snmp": "مراقب SNMP",
         "sqlserver": "مراقب Microsoft SQL Server",
         "tcp": "مراقبة منفذ TCP",
-        "smtp": "مراقب خادم البريد SMTP"
+        "smtp": "مراقب خادم البريد SMTP",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "المصادقة (اختياري)",
@@ -1061,6 +1068,10 @@
         "use_direct_tls": "استخدم TLS مباشر (SMTPS)",
         "use_direct_tls_description": "استخدم اتصال TLS مباشر (SMTPS) بدلاً من STARTTLS. مطلوب للمنفذ 465. إذا لم يتم تحديده، يستخدم STARTTLS (للمنافذ 587/25).",
         "port_465_warning": "المنفذ 465 عادةً ما يتطلب TLS مباشر (SMTPS). يرجى تفعيل \"استخدام TLS مباشر (SMTPS)\" للاتصالات الآمنة."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1117,9 @@
       },
       "expiring_soon": "قريب من الانتهاء",
       "for": "لـ",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "الحالة المباشرة",
       "locations": {
         "all": "كل المواقع",

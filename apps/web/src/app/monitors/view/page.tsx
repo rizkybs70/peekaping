@@ -12,6 +12,7 @@ import {
   getMonitorsByIdStatsUptimeQueryKey,
   getMonitorsByIdTlsOptions,
   getMonitorsInfiniteQueryKey,
+  getMonitorsOptions,
   getProbesQueryKey,
   patchMonitorsByIdMutation,
   postMonitorsByIdResetMutation,
@@ -30,6 +31,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useSocketRoom } from "@/context/websocket-context";
 import { heartbeatEvent, monitorRoom } from "@/lib/socket-rooms";
 import Layout from "@/layout";
@@ -60,6 +62,7 @@ import { formatMonitorTarget } from "../monitor-types/registry";
 import { monitorTypeDisabledReason } from "../monitor-types/disabled";
 import { parseMonitorConfig } from "../monitor-types/monitor-target";
 import StaleMarker from "../components/stale-marker";
+import { monitorGroupPath } from "../monitors-tree";
 import { getMonitorStatusView } from "../components/monitor-status";
 import { currentStatus, hasLocations, heartbeatsOfProbe, instanceToLookUp, monitorStatusOf, sortLocations } from "../locations";
 import LocationsSection from "./locations-section";
@@ -125,6 +128,8 @@ const MonitorPageContent = () => {
   const askedInstanceIds = useRef(new Set<string>());
 
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
+  // A group's members are freed rather than deleted unless this is ticked, as in Uptime Kuma
+  const [deleteChildren, setDeleteChildren] = useState(false);
   const [showConfirmPause, setShowConfirmPause] = useState(false);
   const [showConfirmReset, setShowConfirmReset] = useState(false);
 
@@ -154,6 +159,9 @@ const MonitorPageContent = () => {
   const overLimit = monitor?.over_limit === true;
   const running = !!monitor?.active && !typeDisabled && !overLimit;
   const pausable = !!monitor?.active && !typeDisabled;
+  // A group is never checked: it has no heartbeats of its own, and its status is the rollup of
+  // its members, which the server stores on it
+  const isGroup = monitor?.type === "group";
   const typeDisabledReason = typeDisabled ? monitorTypeDisabledReason(t, monitor?.type ?? "") : undefined;
   const locations = useMemo(() => sortLocations(monitor?.locations ?? []), [monitor?.locations]);
   const showLocations = hasLocations(locations);
@@ -290,7 +298,18 @@ const MonitorPageContent = () => {
           monitor?.location_rule ?? "any",
           monitor?.location_threshold
         )
-      : lastHeartbeat?.status
+      : lastHeartbeat?.status ?? (isGroup ? monitor?.status : undefined)
+  );
+
+  // The groups above this monitor, outermost first: the page shows them as a breadcrumb. A monitor
+  // that belongs to no group asks for nothing.
+  const { data: allMonitors } = useQuery({
+    ...getMonitorsOptions({ query: { limit: 100 } }),
+    enabled: !!monitor?.parent_id,
+  });
+  const groupPath = useMemo(
+    () => (monitor?.parent_id ? monitorGroupPath(allMonitors?.data ?? [], monitor.id ?? "") : []),
+    [allMonitors, monitor?.id, monitor?.parent_id]
   );
 
   const { data: stats, refetch: refetchUptimeStats } = useQuery({
@@ -466,6 +485,11 @@ const MonitorPageContent = () => {
       <div>
         <BackButton to="/monitors" />
         <div className="pl-4">
+          {groupPath.length > 0 && (
+            <div className="text-sm text-muted-foreground" data-testid="monitor-group-breadcrumb">
+              {groupPath.join(" / ")}
+            </div>
+          )}
           <span className="text-sm text-muted-foreground mr-2">
             {monitor?.type}
             {monitorTarget ? ` ${t("monitors.view.monitor_for")}` : null}
@@ -500,6 +524,8 @@ const MonitorPageContent = () => {
 
         <div className="mt-4 mb-4">
           <div className="inline-flex border rounded-md overflow-hidden">
+            {/* A group is checked like any other monitor, so its check can be paused: pausing it
+                stops its own check, as in Uptime Kuma, and leaves the monitors it holds alone */}
             <Button
               variant="ghost"
               className="rounded-none border-r"
@@ -718,6 +744,11 @@ const MonitorPageContent = () => {
               ) : (
                 <>
                   <div className="text-white font-semibold">{t("monitors.view.live_status")}</div>
+                  {isGroup && (
+                    <p className="text-sm text-gray-400" data-testid="monitor-group-note">
+                      {t("monitors.view.group.description")}
+                    </p>
+                  )}
                   <BarHistory data={heartbeatData} instanceHostnames={instanceHostnames} />
                 </>
               )}
@@ -759,7 +790,9 @@ const MonitorPageContent = () => {
           </CardContent>
         </Card>
 
-        <Chart id={id!} locations={showLocations ? locations : undefined} />
+        {!isGroup && (
+          <Chart id={id!} locations={showLocations ? locations : undefined} />
+        )}
 
         {id && <ImportantNotificationsList monitorId={id} instanceHostnames={instanceHostnames} />}
       </div>
@@ -772,6 +805,15 @@ const MonitorPageContent = () => {
               {t("monitors.view.dialogs.delete.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {isGroup && (
+            <label className="flex items-start gap-2 text-sm" data-testid="delete-children-option">
+              <Checkbox
+                checked={deleteChildren}
+                onCheckedChange={(checked) => setDeleteChildren(checked === true)}
+              />
+              <span>{t("monitors.view.dialogs.delete.delete_children")}</span>
+            </label>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => setShowConfirmDelete(false)}>
               {t("common.cancel")}
@@ -781,6 +823,9 @@ const MonitorPageContent = () => {
                 deleteMutation.mutate({
                   path: {
                     id: id!,
+                  },
+                  query: {
+                    delete_children: deleteChildren,
                   },
                 })
               }

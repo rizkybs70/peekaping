@@ -413,6 +413,9 @@ func writeRefusalResponse(err error) error {
 	if failure := probeRefusalResponse(err); failure != nil {
 		return failure
 	}
+	if failure := parentRefusalResponse(err); failure != nil {
+		return failure
+	}
 	return linkNotFoundResponse(err)
 }
 
@@ -450,6 +453,15 @@ func probeRefusalResponse(err error) error {
 	return nil
 }
 
+// parentRefusalResponse is the 400 for a parent_id the service refuses, and nil for any other error
+func parentRefusalResponse(err error) error {
+	var invalidParent *InvalidParentError
+	if errors.As(err, &invalidParent) {
+		return badRequest(fmt.Sprintf("Invalid parent_id: %v", invalidParent.Err))
+	}
+	return nil
+}
+
 // failWrite maps the error of a write that looks up the monitor itself to its response.
 func (ic *MonitorController) failWrite(action string, err error) error {
 	var blocked *netguard.TargetError
@@ -466,6 +478,9 @@ func (ic *MonitorController) failWrite(action string, err error) error {
 		return httpx.Fail(http.StatusBadRequest, utils.NewFailResponse(fmt.Sprintf("Invalid timeout: %v", invalidTimeout)))
 	}
 	if failure := probeRefusalResponse(err); failure != nil {
+		return failure
+	}
+	if failure := parentRefusalResponse(err); failure != nil {
 		return failure
 	}
 	if failure := limitRefusalResponse(err); failure != nil {
@@ -576,7 +591,11 @@ func (ic *MonitorController) Delete(ctx context.Context, input *DeleteInput) (*h
 	r := input.Request
 	id := r.PathValue("id")
 
-	if err := ic.monitorService.Delete(ctx, workspaceID, id); err != nil {
+	deleteChildren, err := queryBool(r, "delete_children", "delete_children must be true or false")
+	if err != nil {
+		return nil, err
+	}
+	if err := ic.monitorService.Delete(ctx, workspaceID, id, deleteChildren != nil && *deleteChildren); err != nil {
 		return nil, ic.failWrite("delete", err)
 	}
 

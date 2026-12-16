@@ -28,10 +28,14 @@ type registryParams struct {
 	Logger *zap.SugaredLogger
 	// Guard is left out of a container that has none, whose checks reach everything
 	Guard *netguard.Guard `optional:"true"`
+	// GroupChildren reads a group's members, for the group executor. It is left out of a
+	// container that has no monitor store, whose registry answers a group check with a Down: a
+	// group is never assigned to a probe, so that is a broken assignment anyway.
+	GroupChildren executor.GroupChildrenReader `optional:"true"`
 }
 
 func provideExecutorRegistry(p registryParams) *executor.ExecutorRegistry {
-	return executor.NewExecutorRegistry(p.Logger, executor.WithGuard(p.Guard))
+	return executor.NewExecutorRegistry(p.Logger, executor.WithGuard(p.Guard), executor.WithGroupChildren(p.GroupChildren))
 }
 
 // provideSupervisor provides the supervisor, which spaces the checks to one target host to

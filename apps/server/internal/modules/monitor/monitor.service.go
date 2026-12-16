@@ -66,7 +66,10 @@ type Service interface {
 	// UpdatePartialAnyWorkspace is UpdatePartial for a background job that knows the monitor by its
 	// id alone, such as the one that stores a status change
 	UpdatePartialAnyWorkspace(ctx context.Context, id string, monitor *PartialUpdateDto, noPublish bool) (*Model, error)
-	Delete(ctx context.Context, workspaceID workspace.ID, id string) error
+	// Delete removes a monitor with its links, its heartbeats and its stats. A group's members are
+	// freed rather than deleted, so they become top-level monitors, unless deleteChildren asks for
+	// the whole subtree: everything the group holds, however deep, goes with it.
+	Delete(ctx context.Context, workspaceID workspace.ID, id string, deleteChildren bool) error
 	ValidateMonitorConfig(monitorType string, configJSON string) error
 	// MinCheckInterval is the smallest interval and retry interval, in seconds, that a write to the
 	// workspace may set: the stricter of MIN_CHECK_INTERVAL and the workspace's own limit, and never
@@ -412,8 +415,18 @@ func (mr *MonitorServiceImpl) CreateWithoutEvent(ctx context.Context, workspaceI
 	if createModel.Type == "push" && createModel.PushToken == "" {
 		createModel.PushToken = pushTokenFromConfig(createModel.Config)
 	}
-	if err := mr.chooseCreateProbes(ctx, monitorCreateDto, createModel, workspaceLimits); err != nil {
+	// The group the monitor belongs to, checked: it must exist in this workspace, and be a group
+	// that is not inside the monitor itself (a create has no members, so no cycle to check)
+	parent, err := mr.resolveParent(ctx, workspaceID, "", monitorCreateDto.ParentID, monitorCreateDto.parentIDSet, nil)
+	if err != nil {
 		return nil, err
+	}
+	createModel.ParentID = parent
+	// A group is never checked: it takes no probe, and there is no config to check it against
+	if createModel.Type != shared.MonitorTypeGroup {
+		if err := mr.chooseCreateProbes(ctx, monitorCreateDto, createModel, workspaceLimits); err != nil {
+			return nil, err
+		}
 	}
 
 	// The monitor and its links are stored together or not at all, and the event comes after
@@ -453,6 +466,72 @@ func newCreateModel(workspaceID workspace.ID, monitorCreateDto *CreateUpdateDto)
 		LocationRule:      locationRuleOrAny(monitorCreateDto.LocationRule),
 		LocationThreshold: monitorCreateDto.LocationThreshold,
 	}
+}
+
+// maxGroupDepth bounds how far a monitor may be nested. Uptime Kuma allows any depth and only
+// refuses a cycle, so this is a guard against one that slipped into the data, not a rule.
+const maxGroupDepth = 64
+
+// resolveParent is the group a write leaves a monitor in, checked: the wanted parent must be a
+// group of the monitor's workspace, may be nested itself (groups nest, as in Uptime Kuma), and must
+// not sit under the monitor itself, which would leave the two of them in a loop of parents. A
+// monitor is never its own parent. An absent parent keeps the monitor where it is (currentParent),
+// which on a create is top-level.
+func (mr *MonitorServiceImpl) resolveParent(ctx context.Context, workspaceID workspace.ID, selfID string, wanted *string, wantedSet bool, currentParent *string) (*string, error) {
+	// A request that leaves parent_id out keeps the monitor's group; a request that sends null
+	// takes the monitor out of it, which is why the two cases are told apart by presence
+	if !wantedSet {
+		return currentParent, nil
+	}
+	if wanted == nil {
+		return nil, nil
+	}
+	parentID := *wanted
+	if selfID != "" && parentID == selfID {
+		return nil, &InvalidParentError{Err: errors.New("a monitor can't be its own parent")}
+	}
+	parent, err := mr.FindByID(ctx, workspaceID, parentID)
+	if err != nil {
+		return nil, fmt.Errorf("find the parent: %w", err)
+	}
+	if parent == nil {
+		return nil, &InvalidParentError{Err: fmt.Errorf("parent %q doesn't exist in this workspace", parentID)}
+	}
+	if parent.Type != shared.MonitorTypeGroup {
+		return nil, &InvalidParentError{Err: fmt.Errorf("parent %q isn't a group: only a group monitor can hold members", parentID)}
+	}
+	if selfID == "" {
+		return &parentID, nil
+	}
+	if err := mr.refuseCycle(ctx, workspaceID, selfID, parent); err != nil {
+		return nil, err
+	}
+	return &parentID, nil
+}
+
+// refuseCycle fails when the wanted parent is inside the monitor, which would leave the two of them
+// in a loop of parents: walking up from the parent, the monitor's own id must not be met. Uptime
+// Kuma refuses the same move as "Invalid Monitor Group", and checks it the same way, when the
+// monitor is edited.
+func (mr *MonitorServiceImpl) refuseCycle(ctx context.Context, workspaceID workspace.ID, selfID string, parent *Model) error {
+	current := parent
+	for depth := 0; depth < maxGroupDepth; depth++ {
+		if current.ParentID == nil {
+			return nil
+		}
+		if *current.ParentID == selfID {
+			return &InvalidParentError{Err: fmt.Errorf("group %q is inside monitor %q: moving the monitor into it would make a cycle", current.ID, selfID)}
+		}
+		next, err := mr.FindByID(ctx, workspaceID, *current.ParentID)
+		if err != nil {
+			return fmt.Errorf("find the parent's parent: %w", err)
+		}
+		if next == nil {
+			return nil
+		}
+		current = next
+	}
+	return &InvalidParentError{Err: fmt.Errorf("groups nest deeper than %d: refused rather than walk a cycle that is already there", maxGroupDepth)}
 }
 
 // chooseCreateProbes checks the probes a create asks for, or gives the monitor the default ones, and
@@ -663,21 +742,35 @@ func (mr *MonitorServiceImpl) storeFullUpdate(ctx context.Context, workspaceID w
 	if err := mr.monitorRepository.UpdateFull(ctx, workspaceID, id, model); err != nil {
 		return nil, err
 	}
+	// A monitor that stops being a group lets go of what it held
+	if err := mr.freeIfNoLongerGroup(ctx, workspaceID, id, current.Type, model.Type); err != nil {
+		return nil, err
+	}
 	if err := mr.replaceLinks(ctx, id, monitor.NotificationIds, monitor.TagIds); err != nil {
 		return nil, err
 	}
 	return mr.findInWorkspace(ctx, workspaceID, id)
 }
 
-// validateFullShape checks the probes and the location rule against the monitor as it will be, and
-// sets the rule the update writes
+// validateFullShape checks the group, the probes and the location rule against the monitor as it
+// will be, and sets the rule the update writes
 func (mr *MonitorServiceImpl) validateFullShape(ctx context.Context, current *Model, monitor *CreateUpdateDto, model *Model) error {
+	parent, err := mr.resolveParent(ctx, current.WorkspaceID, current.ID, monitor.ParentID, monitor.parentIDSet, current.ParentID)
+	if err != nil {
+		return err
+	}
+	model.ParentID = parent
+	// A group keeps no probe rows: its check runs in the server's own process, which is where the
+	// members it reads are, and any it had go
+	if model.Type == shared.MonitorTypeGroup {
+		model.ProbeIDs = []string{}
+		return nil
+	}
 	if err := mr.validateFullProbes(ctx, current, monitor); err != nil {
 		return err
 	}
 	// The rule is checked against the probes the monitor will have, and a request without one
 	// keeps the monitor's
-	var err error
 	model.LocationRule, model.LocationThreshold, err = validateFullLocationRule(current, monitor)
 	return err
 }
@@ -834,7 +927,15 @@ func (mr *MonitorServiceImpl) storePartialUpdate(ctx context.Context, workspaceI
 		return nil, err
 	}
 	applyPartialPushToken(current, monitor, model)
-	return mr.writePartialUpdate(ctx, workspaceID, id, monitor, model, repo)
+	updated, err := mr.writePartialUpdate(ctx, workspaceID, id, monitor, model, repo)
+	if err != nil {
+		return nil, err
+	}
+	// A monitor that stops being a group lets go of what it held
+	if err := mr.freeIfNoLongerGroup(ctx, updated.WorkspaceID, id, current.Type, updated.Type); err != nil {
+		return nil, err
+	}
+	return updated, nil
 }
 
 // applyPartialPushToken makes the push_token column follow config.pushToken when a PATCH
@@ -927,11 +1028,20 @@ func (mr *MonitorServiceImpl) requirePartialWithinLimits(ctx context.Context, cu
 	return nil
 }
 
-// validatePartialShape checks the timeout, the probes and the location rule against the monitor as
-// it will be, and sets the rule the update writes
+// validatePartialShape checks the timeout, the group, the probes and the location rule against the
+// monitor as it will be, and sets the rule the update writes
 func (mr *MonitorServiceImpl) validatePartialShape(ctx context.Context, current *Model, monitor *PartialUpdateDto, model *UpdateModel) error {
 	if err := validatePartialTimeout(current, monitor); err != nil {
 		return err
+	}
+	monitorType := current.Type
+	if monitor.Type != nil {
+		monitorType = *monitor.Type
+	}
+	// A group is never checked: it runs on no probe, and its old probe rows go
+	if monitorType == shared.MonitorTypeGroup {
+		model.ProbeIDs = []string{}
+		return nil
 	}
 	if err := mr.validatePartialProbes(ctx, current, monitor); err != nil {
 		return err
@@ -1028,42 +1138,109 @@ func validatePartialTimeout(current *Model, update *PartialUpdateDto) error {
 	return nil
 }
 
-func (mr *MonitorServiceImpl) Delete(ctx context.Context, workspaceID workspace.ID, id string) error {
-	// The monitor goes with its links, heartbeats and stats, or stays with all of them
-	err := mr.transactor.WithTx(ctx, func(ctx context.Context) error {
-		current, err := mr.FindByID(ctx, workspaceID, id)
-		if err != nil {
-			return err
-		}
-		if current == nil {
-			return fmt.Errorf("%w: monitor %s", ErrMonitorNotFound, id)
-		}
-		if err := mr.heartbeatService.DeleteByMonitorID(ctx, id); err != nil {
-			return fmt.Errorf("delete heartbeats: %w", err)
-		}
-		if err := mr.statPointsService.DeleteByMonitorID(ctx, id); err != nil {
-			return fmt.Errorf("delete stats: %w", err)
-		}
-		if err := mr.monitorRepository.Delete(ctx, workspaceID, id); err != nil {
-			return err
-		}
-		if err := mr.monitorNotificationService.DeleteByMonitorID(ctx, id); err != nil {
-			return fmt.Errorf("delete notification channel links: %w", err)
-		}
-		if err := mr.monitorTagService.DeleteByMonitorID(ctx, id); err != nil {
-			return fmt.Errorf("delete tag links: %w", err)
-		}
+// freeIfNoLongerGroup lets go of what a monitor held when it stops being a group: its members become
+// top-level monitors, as in Uptime Kuma, where a group turned into another type has no children left.
+func (mr *MonitorServiceImpl) freeIfNoLongerGroup(ctx context.Context, workspaceID workspace.ID, id string, before, after string) error {
+	if before != shared.MonitorTypeGroup || after == shared.MonitorTypeGroup {
 		return nil
-	})
-	if err != nil {
+	}
+	if err := mr.monitorRepository.FreeGroupMembers(ctx, workspaceID, id); err != nil {
+		return fmt.Errorf("free the group's members: %w", err)
+	}
+	return nil
+}
+
+// Delete removes a monitor with its links, heartbeats and stats, or leaves all of them. A group's
+// members are freed rather than deleted (Uptime Kuma's delete with deleteChildren false), unless
+// deleteChildren asks for the whole subtree, in which case every monitor the group holds, however
+// deep, goes with it: children before the parents that hold them.
+func (mr *MonitorServiceImpl) Delete(ctx context.Context, workspaceID workspace.ID, id string, deleteChildren bool) error {
+	var deleted []string
+	if err := mr.transactor.WithTx(ctx, func(ctx context.Context) error {
+		var err error
+		deleted, err = mr.deleteTree(ctx, workspaceID, id, deleteChildren)
+		return err
+	}); err != nil {
 		return err
 	}
+	mr.publishDeleted(ctx, deleted)
+	return nil
+}
 
-	// Emit monitor deleted event, once the delete is committed
-	if err := events.Publish(ctx, mr.eventBus, events.MonitorDeleted, id); err != nil {
-		mr.logger.Errorw("Failed to publish monitor deleted event", "monitor_id", id, "error", err)
+// deleteTree deletes a monitor and, when it is a group, what it holds, inside the caller's
+// transaction. It returns everything that went, the monitor first.
+func (mr *MonitorServiceImpl) deleteTree(ctx context.Context, workspaceID workspace.ID, id string, deleteChildren bool) ([]string, error) {
+	current, err := mr.FindByID(ctx, workspaceID, id)
+	if err != nil {
+		return nil, err
 	}
+	if current == nil {
+		return nil, fmt.Errorf("%w: monitor %s", ErrMonitorNotFound, id)
+	}
+	deleted, err := mr.deleteSet(ctx, workspaceID, id, current.Type, deleteChildren)
+	if err != nil {
+		return nil, err
+	}
+	return deleted, mr.deleteAll(ctx, workspaceID, deleted)
+}
 
+// deleteSet is what a delete takes: the monitor alone, or the monitor and every monitor it holds,
+// however deep.
+func (mr *MonitorServiceImpl) deleteSet(ctx context.Context, workspaceID workspace.ID, id string, monitorType string, deleteChildren bool) ([]string, error) {
+	if monitorType != shared.MonitorTypeGroup {
+		return []string{id}, nil
+	}
+	if !deleteChildren {
+		if err := mr.monitorRepository.FreeGroupMembers(ctx, workspaceID, id); err != nil {
+			return nil, fmt.Errorf("free the group's members: %w", err)
+		}
+		return []string{id}, nil
+	}
+	children, err := mr.monitorRepository.DescendantIDs(ctx, workspaceID, id)
+	if err != nil {
+		return nil, fmt.Errorf("find the group's members: %w", err)
+	}
+	return append([]string{id}, children...), nil
+}
+
+// deleteAll deletes a set of monitors backwards: DescendantIDs gives parents before what they hold,
+// so deleting in reverse takes the members of a group before the group.
+func (mr *MonitorServiceImpl) deleteAll(ctx context.Context, workspaceID workspace.ID, deleted []string) error {
+	for i := len(deleted) - 1; i >= 0; i-- {
+		if err := mr.deleteMonitorRecords(ctx, workspaceID, deleted[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// publishDeleted emits the monitor deleted events of a delete that has been committed.
+func (mr *MonitorServiceImpl) publishDeleted(ctx context.Context, deleted []string) {
+	for _, gone := range deleted {
+		if err := events.Publish(ctx, mr.eventBus, events.MonitorDeleted, gone); err != nil {
+			mr.logger.Errorw("Failed to publish monitor deleted event", "monitor_id", gone, "error", err)
+		}
+	}
+}
+
+// deleteMonitorRecords deletes one monitor's links, heartbeats, stats and row, inside the caller's
+// transaction
+func (mr *MonitorServiceImpl) deleteMonitorRecords(ctx context.Context, workspaceID workspace.ID, id string) error {
+	if err := mr.heartbeatService.DeleteByMonitorID(ctx, id); err != nil {
+		return fmt.Errorf("delete heartbeats: %w", err)
+	}
+	if err := mr.statPointsService.DeleteByMonitorID(ctx, id); err != nil {
+		return fmt.Errorf("delete stats: %w", err)
+	}
+	if err := mr.monitorRepository.Delete(ctx, workspaceID, id); err != nil {
+		return err
+	}
+	if err := mr.monitorNotificationService.DeleteByMonitorID(ctx, id); err != nil {
+		return fmt.Errorf("delete notification channel links: %w", err)
+	}
+	if err := mr.monitorTagService.DeleteByMonitorID(ctx, id); err != nil {
+		return fmt.Errorf("delete tag links: %w", err)
+	}
 	return nil
 }
 
@@ -1227,6 +1404,9 @@ func (mr *MonitorServiceImpl) publishMonitor(ctx context.Context, topic events.T
 	}
 }
 
+// ValidateMonitorConfig checks a config against the executor of its monitor type. A group's check
+// has nothing to dial, and its executor accepts any config object: the monitor form sends the fields
+// of every other type along with it.
 func (mr *MonitorServiceImpl) ValidateMonitorConfig(
 	monitorType string,
 	configJSON string,

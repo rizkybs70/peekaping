@@ -45,6 +45,16 @@ export const notificationsDefaultValues = {
   notification_ids: [],
 };
 
+// The group a monitor belongs to: a group monitor's id, or null for a top-level monitor. The
+// select offers the workspace's top-level groups; the server refuses any other parent.
+export const parentGroupSchema = z.object({
+  parent_id: z.string().nullable(),
+});
+
+export const parentGroupDefaultValues = {
+  parent_id: null as string | null,
+};
+
 export const proxiesSchema = z.object({
   proxy_id: z.string().optional(),
 });
@@ -108,7 +118,8 @@ export const monitorBaseSchema = generalSchema
   .merge(notificationsSchema)
   .merge(tagsSchema)
   .merge(probeSchema)
-  .merge(locationRuleSchema);
+  .merge(locationRuleSchema)
+  .merge(parentGroupSchema);
 
 export type MonitorBaseValues = z.infer<typeof monitorBaseSchema>;
 
@@ -119,4 +130,5 @@ export const monitorBaseDefaultValues: MonitorBaseValues = {
   ...tagsDefaultValues,
   ...probeDefaultValues,
   ...locationRuleDefaultValues,
+  ...parentGroupDefaultValues,
 };

@@ -667,6 +667,9 @@
   "monitors": {
     "card": {
       "check_interval": "Check interval:",
+      "group_collapse": "Hide members",
+      "group_expand": "Show members",
+      "group_members": "{{count}} monitors",
       "loading_more": "Loading more..."
     },
     "empty_state": {
@@ -944,6 +947,12 @@
           "selected_channels": "Selected Notification channels",
           "title": "Notification channels"
         },
+        "parent": {
+          "description": "Members are listed under their group, and a group may itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "The monitor runs on every probe you choose and shows each one's results as a location.",
           "label": "Probe",
@@ -1044,6 +1053,7 @@
       "type": {
         "dns": "DNS Monitor",
         "docker": "Docker Container",
+        "group": "Group",
         "grpc": "gRPC Keyword Monitor",
         "http": "HTTP(S) Monitor",
         "http_json_query": "HTTP(s) - Json Query",
@@ -1061,6 +1071,10 @@
         "snmp": "SNMP Monitor",
         "sqlserver": "Microsoft SQL Server Monitor",
         "tcp": "TCP Port Monitor"
+      },
+      "group": {
+        "description": "A group holds other monitors. Its own check reads them on its interval and reports what they add up to: Down wins over Pending over Up, and a member under maintenance counts as up.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1092,6 +1106,7 @@
       "current_status": "Current status",
       "dialogs": {
         "delete": {
+          "delete_children": "Delete the monitors this group holds, too",
           "description": "This action cannot be undone. This will permanently delete monitor and all related data.",
           "title": "Are you absolutely sure?"
         },
@@ -1106,6 +1121,9 @@
       },
       "expiring_soon": "Expiring soon",
       "for": "for",
+      "group": {
+        "description": "This is a group: its status is what the monitors it holds add up to. Down wins over Pending over Up, and a member under maintenance counts as up."
+      },
       "live_status": "Live Status",
       "locations": {
         "all": "All locations",

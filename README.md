@@ -25,6 +25,12 @@ Peekaping checks your websites, APIs, databases and message queues, alerts your 
 > [!WARNING]
 > **Peekaping is in beta.** It's under active development and some features may change. Try it outside production first, and please [report the issues](https://github.com/0xfurai/peekaping/issues) you find: your feedback is what gets Peekaping to production-ready.
 
+> [!NOTE]
+> **This repository is a fork of Peekaping.** It adds Uptime Kuma-style **monitor groups** (nested,
+> with their own heartbeats and notifications) and an **ICMP ping check that behaves like Uptime
+> Kuma's**. What differs from upstream, how to use it, and what is still missing: **[FORK.md](./FORK.md)**.
+> Upstream is [0xfurai/peekaping](https://github.com/0xfurai/peekaping).
+
 ## Quick start (Docker + SQLite)
 
 ```bash

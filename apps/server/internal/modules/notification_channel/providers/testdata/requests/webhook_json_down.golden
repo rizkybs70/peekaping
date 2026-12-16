@@ -22,6 +22,7 @@ User-Agent: Peekaping-Webhook/<version>
   "monitor": {
     "id": "mon-1",
     "type": "http",
+    "parent_id": null,
     "name": "Public API",
     "interval": 60,
     "timeout": 16,

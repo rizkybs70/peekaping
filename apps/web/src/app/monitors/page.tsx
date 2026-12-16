@@ -13,7 +13,7 @@ import {
   type TagModel,
 } from "@/api";
 import { useWorkspaceHeartbeats } from "@/context/websocket-context";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useDebounce } from "@/hooks/useDebounce";
 import { useSearchParams } from "@/hooks/useSearchParams";
 import { useIntersectionObserver } from "@/hooks/useIntersectionObserver";
@@ -44,6 +44,14 @@ import { getContrastingTextColor } from "@/lib/utils";
 import { useDelayedLoading } from "@/hooks/useDelayedLoading";
 import { useProbes } from "@/hooks/useProbes";
 import { useWorkspacePath } from "@/hooks/useWorkspacePath";
+import { orderMonitorsForList } from "./monitors-tree";
+
+// How many monitors a page of the list holds. The list is a tree: a group's members are drawn under
+// it, so the group has to be in the pages that were loaded for them to nest instead of falling back
+// to top level rows, and the groups come first in the order the list is drawn in. A page of 20 was
+// smaller than this install's whole list, which left the groups, the oldest monitors, on the second
+// page. The API takes up to 1000, and the list loads the next page as the user scrolls.
+const MONITORS_PAGE_SIZE = 100;
 
 const MonitorsPage = () => {
   const navigate = useNavigate();
@@ -57,6 +65,9 @@ const MonitorsPage = () => {
   // Initialize state from URL parameters
   const [search, setSearch] = useState(getParam("search") || "");
   const debouncedSearch = useDebounce(search, 400);
+
+  // The groups whose members are shown: a group with members starts folded, as in Uptime Kuma
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const [activeFilter, setActiveFilter] = useState<
     "all" | "active" | "inactive"
@@ -109,7 +120,7 @@ const MonitorsPage = () => {
     useInfiniteQuery({
       ...getMonitorsInfiniteOptions({
         query: {
-          limit: 20,
+          limit: MONITORS_PAGE_SIZE,
           q: debouncedSearch || undefined,
           active:
             activeFilter === "all"
@@ -133,7 +144,7 @@ const MonitorsPage = () => {
       }),
       getNextPageParam: (lastPage, pages) => {
         const lastLength = lastPage.data?.length || 0;
-        if (lastLength < 20) return undefined;
+        if (lastLength < MONITORS_PAGE_SIZE) return undefined;
         return pages.length;
       },
       initialPageParam: 0,
@@ -145,6 +156,20 @@ const MonitorsPage = () => {
 
   // No more client-side filtering needed since API now supports tag filtering
   const monitors = allMonitors;
+
+  // Each group's members sit directly under it, indented, and a group with members starts folded
+  const rows = useMemo(() => orderMonitorsForList(monitors, expanded), [monitors, expanded]);
+
+  const toggleGroup = (id: string) =>
+    setExpanded((open) => {
+      const next = new Set(open);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
 
   // Joined again after a reconnect (PP-205), and not left while the list stays mounted
   const handleHeartbeat = (newHeartbeat: HeartbeatModel) => {
@@ -388,10 +413,14 @@ const MonitorsPage = () => {
         )}
 
         {/* Monitors list */}
-        {monitors.map((monitor) => (
+        {rows.map(({ monitor, depth, childCount, expanded: isOpen }) => (
           <MonitorCard
             key={monitor.id}
             monitor={monitor}
+            depth={depth}
+            childCount={childCount}
+            expanded={isOpen}
+            onToggleGroup={toggleGroup}
             probes={hasRemoteProbe ? monitorProbes(monitor.probe_ids) : undefined}
             unsupportedProbeIds={hasRemoteProbe ? unsupportedProbeIds(monitor) : undefined}
           />

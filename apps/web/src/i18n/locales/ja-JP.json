@@ -944,6 +944,12 @@
           "selected_channels": "選択済み通知チャネル",
           "title": "通知チャンネル"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "モニターは選択したすべてのプローブで実行され、各プローブの結果を場所として表示します。",
           "label": "プローブ",
@@ -1030,7 +1036,8 @@
         "snmp": "SNMP監視",
         "sqlserver": "Microsoft SQL Server 監視",
         "tcp": "TCPポートモニター",
-        "smtp": "SMTPメールサーバー監視"
+        "smtp": "SMTPメールサーバー監視",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "認証（オプション）",
@@ -1061,6 +1068,10 @@
         "use_direct_tls": "直接TLS（SMTPS）を使用",
         "use_direct_tls_description": "STARTTLS の代わりに直接 TLS 接続（SMTPS）を使用します。ポート 465 で必須です。チェックを外すと STARTTLS（ポート 587/25）を使用します。",
         "port_465_warning": "ポート465は通常、直接TLS（SMTPS）が必要です。安全な接続のために「直接TLS（SMTPS）を使用」を有効にしてください。"
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1117,9 @@
       },
       "expiring_soon": "まもなく期限切れ",
       "for": "対象",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "ライブステータス",
       "locations": {
         "all": "すべての場所",

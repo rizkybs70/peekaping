@@ -103,7 +103,8 @@ type guardUser interface {
 type Option func(*registryOptions)
 
 type registryOptions struct {
-	guard *netguard.Guard
+	guard         *netguard.Guard
+	groupChildren GroupChildrenReader
 }
 
 // WithGuard gives every executor that dials a guard to dial through: with BLOCK_PRIVATE_TARGETS on,
@@ -111,6 +112,13 @@ type registryOptions struct {
 // registry is built, which is how a probe follows the server's setting.
 func WithGuard(guard *netguard.Guard) Option {
 	return func(o *registryOptions) { o.guard = guard }
+}
+
+// WithGroupChildren gives the group executor the reader its checks read a group's members with. The
+// server, which stores them, provides one; a probe's registry, which never runs a group's check,
+// leaves it out.
+func WithGroupChildren(children GroupChildrenReader) Option {
+	return func(o *registryOptions) { o.groupChildren = children }
 }
 
 type ExecutorRegistry struct {
@@ -164,6 +172,15 @@ func NewExecutorRegistry(
 		if user, ok := e.(guardUser); ok {
 			user.useGuard(options.guard)
 		}
+	}
+
+	// The group's check reads its members from the store, so only a registry the server builds has
+	// a group monitor type at all: a probe's registry answers a group check as an unknown type,
+	// since a group is never assigned to a probe
+	if options.groupChildren != nil {
+		group := NewGroupExecutor(logger)
+		group.UseChildren(options.groupChildren)
+		registry[shared.MonitorTypeGroup] = group
 	}
 
 	return &ExecutorRegistry{

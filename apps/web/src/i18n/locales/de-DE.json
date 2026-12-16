@@ -944,6 +944,12 @@
           "selected_channels": "Ausgewählte Benachrichtigungskanäle",
           "title": "Benachrichtigungskanäle"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Der Monitor läuft auf jeder gewählten Sonde und zeigt deren Ergebnisse als Standort.",
           "label": "Sonde",
@@ -1030,7 +1036,8 @@
         "snmp": "SNMP-Monitor",
         "sqlserver": "Microsoft SQL Server Überwachung",
         "tcp": "TCP-Port-Überwachung",
-        "smtp": "SMTP-Mailserver-Monitor"
+        "smtp": "SMTP-Mailserver-Monitor",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Authentifizierung (Optional)",
@@ -1061,6 +1068,10 @@
         "use_direct_tls": "Direktes TLS verwenden (SMTPS)",
         "use_direct_tls_description": "Verwenden Sie direkte TLS-Verbindung (SMTPS) statt STARTTLS. Erforderlich für Port 465. Wenn nicht ausgewählt, wird STARTTLS verwendet (für Ports 587/25).",
         "port_465_warning": "Port 465 erfordert normalerweise direkte TLS (SMTPS). Bitte aktivieren Sie „Direktes TLS verwenden (SMTPS)“ für sichere Verbindungen."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1117,9 @@
       },
       "expiring_soon": "Läuft bald ab",
       "for": "für",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Live-Status",
       "locations": {
         "all": "Alle Standorte",

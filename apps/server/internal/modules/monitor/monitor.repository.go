@@ -81,6 +81,17 @@ type MonitorRepository interface {
 	// of a suspended workspace has nothing stored and nothing judged: shared.ErrWorkspaceSuspended. So does
 	// a monitor of a disabled type: shared.ErrMonitorTypeDisabled.
 	RecordLocationAnyWorkspace(ctx context.Context, monitorID string, state shared.LocationState, judge func(shared.LocationJudgement) *shared.MonitorStatus) error
+	// FreeGroupMembers clears the parent of a group's members, so that deleting the group leaves
+	// them as top-level monitors rather than members of a group that is gone.
+	FreeGroupMembers(ctx context.Context, workspaceID workspace.ID, groupID string) error
+	// DescendantIDs is every monitor the group holds, however deep, parents before their own
+	// children: what a delete with deleteChildren removes along with the group.
+	DescendantIDs(ctx context.Context, workspaceID workspace.ID, groupID string) ([]string, error)
+	// GroupChildren returns the members of a group monitor with the status of each one's last
+	// heartbeat, in the order they were created: what the group's own check adds up. A member that
+	// has never been checked is returned with HasBeat false. The members of another workspace's
+	// group are not read.
+	GroupChildren(ctx context.Context, workspaceID workspace.ID, groupID string) ([]shared.GroupChildStatus, error)
 	// ResetLocations forgets where the monitor stood: its probes' rows lose their state and the
 	// monitor loses its recorded status, so that its next result is its first. It is
 	// ErrMonitorNotFound for a monitor of another workspace.

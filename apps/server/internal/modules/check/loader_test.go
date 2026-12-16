@@ -20,15 +20,19 @@ import (
 
 const monitorID = "mon-1"
 
-// fakeMonitorService finds one monitor
+// fakeMonitorService finds one monitor, or any of the ones a nested group tree holds
 type fakeMonitorService struct {
 	mon *monitor.Model
+	all map[string]*monitor.Model
 	err error
 }
 
 func (s *fakeMonitorService) FindByIDAnyWorkspace(_ context.Context, id string) (*monitor.Model, error) {
 	if s.err != nil {
 		return nil, s.err
+	}
+	if s.all != nil {
+		return s.all[id], nil
 	}
 	if s.mon == nil || s.mon.ID != id {
 		return nil, nil
@@ -52,13 +56,18 @@ func (s *fakeProxyService) FindByID(_ context.Context, _ workspace.ID, id string
 // fakeMaintenanceService has maintenance windows for the monitor, some of them active
 type fakeMaintenanceService struct {
 	windows []*maintenance.Model
-	active  map[string]bool
-	listErr error
+	// byMonitor has windows per monitor, for a test that loads the members of a group
+	byMonitor map[string][]*maintenance.Model
+	active    map[string]bool
+	listErr   error
 	// statusErr lists the windows whose status can't be read
 	statusErr map[string]bool
 }
 
-func (s *fakeMaintenanceService) GetMaintenancesByMonitorIDAnyWorkspace(_ context.Context, _ string) ([]*maintenance.Model, error) {
+func (s *fakeMaintenanceService) GetMaintenancesByMonitorIDAnyWorkspace(_ context.Context, monitorID string) ([]*maintenance.Model, error) {
+	if s.byMonitor != nil {
+		return s.byMonitor[monitorID], s.listErr
+	}
 	return s.windows, s.listErr
 }
 
@@ -234,6 +243,47 @@ func TestLoader_Maintenance(t *testing.T) {
 
 		assert.ErrorIs(t, err, f.maintenance.listErr)
 		assert.Nil(t, job)
+	})
+}
+
+// A maintenance window on a group covers what the group holds, however deep: the members of a group
+// under maintenance are under maintenance too, as in Uptime Kuma, where a parent group's window is
+// inherited by its children. A window on a group the monitor isn't in covers nothing.
+func TestLoader_MaintenanceOfAGroupCoversItsMembers(t *testing.T) {
+	const (
+		outer = "group-outer"
+		inner = "group-inner"
+		other = "group-other"
+	)
+	member := activeMonitor()
+	innerID, outerID := inner, outer
+	member.ParentID = &innerID
+	f := newFixture(t, member)
+	f.monitors.all = map[string]*monitor.Model{
+		monitorID: member,
+		inner:     {ID: inner, Type: shared.MonitorTypeGroup, ParentID: &outerID},
+		outer:     {ID: outer, Type: shared.MonitorTypeGroup},
+		other:     {ID: other, Type: shared.MonitorTypeGroup},
+	}
+
+	t.Run("a window on the group two levels up", func(t *testing.T) {
+		f.maintenance.byMonitor = map[string][]*maintenance.Model{outer: {{ID: "m-outer"}}}
+		f.maintenance.active = map[string]bool{"m-outer": true}
+
+		job, err := f.loader.Load(context.Background(), monitorID)
+
+		require.NoError(t, err)
+		assert.True(t, job.IsUnderMaintenance, "the group's window covers the monitors it holds")
+	})
+
+	t.Run("a window on a group the monitor isn't in", func(t *testing.T) {
+		f.maintenance.byMonitor = map[string][]*maintenance.Model{other: {{ID: "m-other"}}}
+		f.maintenance.active = map[string]bool{"m-other": true}
+
+		job, err := f.loader.Load(context.Background(), monitorID)
+
+		require.NoError(t, err)
+		assert.False(t, job.IsUnderMaintenance)
 	})
 }
 

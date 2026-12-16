@@ -78,6 +78,17 @@ func (e *InvalidProbesError) Error() string { return "invalid probe_ids: " + e.E
 
 func (e *InvalidProbesError) Unwrap() error { return e.Err }
 
+// InvalidParentError is a parent_id a monitor can't have: a parent that isn't in the monitor's
+// workspace, that isn't a group, that is a member of a group itself (groups don't nest), a group
+// given a parent, or a monitor naming itself. Err says why.
+type InvalidParentError struct {
+	Err error
+}
+
+func (e *InvalidParentError) Error() string { return "invalid parent_id: " + e.Err.Error() }
+
+func (e *InvalidParentError) Unwrap() error { return e.Err }
+
 // InvalidLocationRuleError is a location rule that a monitor can't have: one that doesn't exist, a
 // threshold that goes with the wrong rule or that the monitor's probes can't reach. Err says why.
 type InvalidLocationRuleError struct {

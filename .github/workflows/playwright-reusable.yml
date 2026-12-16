@@ -29,8 +29,8 @@ jobs:
       E2E_PROBE_IMAGE: 0xfurai/peekaping-probe:${{ inputs.container-tag }}
     steps:
     # prepare environment and dependencies
-    - uses: actions/checkout@v4
-    - uses: actions/setup-node@v4
+    - uses: actions/checkout@v5
+    - uses: actions/setup-node@v5
       with:
         node-version-file: .nvmrc
     - uses: oven-sh/setup-bun@v2
@@ -142,7 +142,7 @@ jobs:
       if: always()
       run: rm -f docker-compose.test.${{ matrix.database }}.yml
 
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v6
       if: ${{ !cancelled() }}
       with:
         name: playwright-report-${{ matrix.database }}-${{ inputs.container-tag }}
@@ -161,8 +161,8 @@ jobs:
         database: [sqlite, postgres]
     steps:
     # prepare environment and dependencies
-    - uses: actions/checkout@v4
-    - uses: actions/setup-node@v4
+    - uses: actions/checkout@v5
+    - uses: actions/setup-node@v5
       with:
         node-version-file: .nvmrc
     - uses: oven-sh/setup-bun@v2
@@ -365,7 +365,7 @@ jobs:
       if: always()
       run: sudo rm -rf ./test-data
 
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v6
       if: ${{ !cancelled() }}
       with:
         name: playwright-report-bundle-${{ matrix.database }}-${{ inputs.container-tag }}

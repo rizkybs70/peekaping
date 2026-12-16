@@ -944,6 +944,12 @@
           "selected_channels": "Valitud teavituskanalid",
           "title": "Teavituskanalid"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Monitor töötab igal valitud sondil ja näitab iga sondi tulemusi asukohana.",
           "label": "Sond",
@@ -1030,7 +1036,8 @@
         "snmp": "SNMP jälgimine",
         "sqlserver": "Microsoft SQL Serveri jälgija",
         "tcp": "TCP-porti jälgija",
-        "smtp": "SMTP meiliserveri monitor"
+        "smtp": "SMTP meiliserveri monitor",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Autentimine (Valikuline)",
@@ -1061,6 +1068,10 @@
         "use_direct_tls": "Kasuta otsest TLS (SMTPS)",
         "use_direct_tls_description": "Kasuta otse TLS-ühendust (SMTPS) STARTTLS-i asemel. See on vajalik pordi 465 puhul. Kui valikut ei märgi, kasutatakse STARTTLS-i (portidel 587/25).",
         "port_465_warning": "Port 465 nõuab tavaliselt otse TLS (SMTPS). Palun aktiveerige 'Kasutage otse TLS (SMTPS)' turvaliste ühenduste jaoks."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1117,9 @@
       },
       "expiring_soon": "Aegumine varsti",
       "for": "selleks",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Reaalajas olek",
       "locations": {
         "all": "Kõik asukohad",

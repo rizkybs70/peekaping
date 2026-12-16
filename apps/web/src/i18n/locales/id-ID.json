@@ -667,6 +667,9 @@
   "monitors": {
     "card": {
       "check_interval": "Interval pemeriksaan:",
+      "group_collapse": "Sembunyikan anggota",
+      "group_expand": "Tampilkan anggota",
+      "group_members": "{{count}} monitor",
       "loading_more": "Memuat lebih banyak..."
     },
     "empty_state": {
@@ -944,6 +947,12 @@
           "selected_channels": "Saluran Notifikasi yang Dipilih",
           "title": "Saluran Pemberitahuan"
         },
+        "parent": {
+          "description": "Anggota ditampilkan di bawah grupnya, dan sebuah grup boleh berada di dalam grup lain.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Monitor berjalan di setiap probe yang Anda pilih dan menampilkan hasil masing-masing sebagai lokasi.",
           "label": "Probe",
@@ -1030,7 +1039,8 @@
         "snmp": "Monitor SNMP",
         "sqlserver": "Pemantau Microsoft SQL Server",
         "tcp": "Monitor Port TCP",
-        "smtp": "Monitor server email SMTP"
+        "smtp": "Monitor server email SMTP",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Autentikasi (Opsional)",
@@ -1061,6 +1071,10 @@
         "use_direct_tls": "Gunakan TLS Langsung (SMTPS)",
         "use_direct_tls_description": "Gunakan koneksi TLS langsung (SMTPS) alih-alih STARTTLS. Diperlukan untuk port 465. Jika tidak dicentang, menggunakan STARTTLS (untuk port 587/25).",
         "port_465_warning": "Port 465 biasanya memerlukan TLS langsung (SMTPS). Harap aktifkan “Gunakan TLS Langsung (SMTPS)” untuk koneksi aman."
+      },
+      "group": {
+        "description": "Grup memegang monitor lain. Pemeriksaannya sendiri membaca mereka pada intervalnya dan melaporkan hasil penjumlahannya: Down menang atas Pending atas Up, dan anggota yang sedang maintenance dihitung up.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1092,6 +1106,7 @@
       "current_status": "Status saat ini",
       "dialogs": {
         "delete": {
+          "delete_children": "Hapus juga monitor yang dipegang grup ini",
           "description": "Tindakan ini tidak dapat dibatalkan. Ini akan menghapus monitor secara permanen beserta semua data terkait.",
           "title": "Apakah Anda benar-benar yakin?"
         },
@@ -1106,6 +1121,9 @@
       },
       "expiring_soon": "Segera kedaluwarsa",
       "for": "untuk",
+      "group": {
+        "description": "Ini grup: statusnya adalah hasil penjumlahan monitor yang dipegangnya. Down menang atas Pending atas Up, dan anggota yang sedang maintenance dihitung up."
+      },
       "live_status": "Status Langsung",
       "locations": {
         "all": "Semua lokasi",

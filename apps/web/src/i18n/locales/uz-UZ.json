@@ -944,6 +944,12 @@
           "selected_channels": "Tanlangan Xabarnoma kanallari",
           "title": "Bildirish kanallari"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "Monitor tanlangan har bir zondda ishlaydi va har birining natijalarini joylashuv sifatida ko'rsatadi.",
           "label": "Zond",
@@ -1030,7 +1036,8 @@
         "snmp": "SNMP nazorati",
         "sqlserver": "Microsoft SQL Server nazorati",
         "tcp": "TCP Port monitori",
-        "smtp": "SMTP pochta serveri monitor"
+        "smtp": "SMTP pochta serveri monitor",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "Autentifikatsiya (Ixtiyoriy)",
@@ -1061,6 +1068,10 @@
         "use_direct_tls": "Direct TLS (SMTPS) ni ishlatish",
         "use_direct_tls_description": "Direct TLS bog‘lanishini (SMTPS) STARTTLS o‘rniga ishlating. Port 465 uchun majburiy. Agar belgilangan bo‘lmasa, STARTTLS (587/25 portlari uchun) ishlatiladi.",
         "port_465_warning": "Port 465 odatda to'g'ridan-to'g'ri TLS (SMTPS) talab qiladi. Xavfsiz ulanishlar uchun 'Direct TLS (SMTPS) ni ishlatish' ni yoqing."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1117,9 @@
       },
       "expiring_soon": "Yaqin muddatda tugaydi",
       "for": "uchun",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "Canli Holati",
       "locations": {
         "all": "Barcha joylashuvlar",

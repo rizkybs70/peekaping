@@ -187,6 +187,9 @@ func newTestIngester(options ...func(*fakeLocations)) *testIngester {
 type monitorSettings struct {
 	maxRetries     int
 	resendInterval int
+	// monitorType is the monitor's type: empty means http. A group's check is scheduled and
+	// ingested like any other monitor's, so it takes the same path here.
+	monitorType string
 	// locationRule and locationThreshold are the monitor's location rule: empty means any
 	locationRule      shared.LocationRule
 	locationThreshold int
@@ -194,10 +197,14 @@ type monitorSettings struct {
 
 func checkResult(m monitorSettings, status shared.MonitorStatus) Result {
 	start := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
+	monitorType := m.monitorType
+	if monitorType == "" {
+		monitorType = "http"
+	}
 	return Result{
 		MonitorID:         monitorID,
 		MonitorName:       "Test",
-		MonitorType:       "http",
+		MonitorType:       monitorType,
 		MonitorInterval:   60,
 		MonitorTimeout:    48,
 		MonitorMaxRetries: m.maxRetries,
@@ -825,4 +832,37 @@ func TestIngester_TLSInfo(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A group's check is scheduled on its own interval like any other monitor's, so its heartbeats go
+// through the same state machine: the first check notifies, a change to Down notifies once the
+// retries are spent, a recovery notifies, and the resend interval repeats a Down. Nothing about the
+// monitors a group holds notifies on the group's behalf: their heartbeats are their own, and the
+// channels linked to the group hear only the group.
+func TestIngester_AGroupsOwnHeartbeatsNotifyLikeAnyMonitors(t *testing.T) {
+	runSequences(t, []sequence{
+		{
+			name:    "a group's own check: first Up, Down after its retries, then Up again",
+			monitor: monitorSettings{maxRetries: 2, monitorType: shared.MonitorTypeGroup},
+			steps: []step{
+				{check: up, want: up, important: true, notified: true},
+				{check: up, want: up},
+				{check: down, want: pending, retries: 1},
+				{check: down, want: pending, retries: 2},
+				{check: down, want: down, retries: 3, important: true, notified: true},
+				{check: down, want: down, retries: 4},
+				{check: up, want: up, important: true, notified: true},
+			},
+		},
+		{
+			name:    "a group that stays Down resends on its resend interval",
+			monitor: monitorSettings{resendInterval: 2, monitorType: shared.MonitorTypeGroup},
+			steps: []step{
+				{check: up, want: up, important: true, notified: true},
+				{check: down, want: down, retries: 1, important: true, notified: true},
+				{check: down, want: down, retries: 2, downCount: 1},
+				{check: down, want: down, retries: 3, notified: true},
+			},
+		},
+	})
 }

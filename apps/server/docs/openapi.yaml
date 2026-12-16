@@ -1860,6 +1860,13 @@ components:
           items:
             type: string
           type: array
+        parent_id:
+          description: The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace; a group has no parent of its own, so groups do not nest. Omitted on create, the monitor is top-level; omitted on update, the monitor keeps its group; null on update takes it out of its group.
+          examples:
+            - 6830ad485361f19c598d6d90
+          type:
+            - string
+            - "null"
         probe_ids:
           description: 'The probes that run the monitor''s checks, by id: one or more, none twice, and each must run the monitor''s type. Omitted on create (not an empty list), the monitor runs on the default probes that aren''t disabled and run its type, which an instance admin chooses and which is local until then; omitted on update, it keeps its probes. A push monitor runs on local only.'
           examples:
@@ -2102,6 +2109,13 @@ components:
           examples:
             - false
           type: boolean
+        parent_id:
+          description: 'The group this monitor belongs to, by id, or null for a top-level monitor. The group must be a monitor of type group in the same workspace, and groups nest: a group may belong to another group, but not to one it holds.'
+          examples:
+            - 6830ad485361f19c598d6d90
+          type:
+            - string
+            - "null"
         probe_ids:
           description: 'The probes that run the monitor''s checks, by id: one or more. local is Peekaping itself.'
           items:
@@ -2164,6 +2178,7 @@ components:
         - name
         - notification_ids
         - over_limit
+        - parent_id
         - probe_ids
         - proxy_id
         - push_token
@@ -5274,7 +5289,7 @@ components:
       type: http
 info:
   title: Peekaping API
-  version: 0.1.0
+  version: 0.2.0
 openapi: 3.1.0
 paths:
   /api/v1/admin/settings:
@@ -8628,6 +8643,13 @@ paths:
           schema:
             format: uuid
             type: string
+        - description: 'For a group: false (the default) frees its members, so that they become top-level monitors; true deletes everything the group holds, however deep. Ignored for any other monitor.'
+          in: query
+          name: delete_children
+          schema:
+            default: false
+            description: 'For a group: false (the default) frees its members, so that they become top-level monitors; true deletes everything the group holds, however deep. Ignored for any other monitor.'
+            type: boolean
       responses:
         "200":
           content:

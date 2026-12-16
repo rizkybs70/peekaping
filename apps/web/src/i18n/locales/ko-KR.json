@@ -944,6 +944,12 @@
           "selected_channels": "선택된 알림 채널",
           "title": "알림 채널"
         },
+        "parent": {
+          "description": "Members are listed under their group. A group cannot itself belong to a group.",
+          "label": "Parent group",
+          "none": "No group (top level)",
+          "placeholder": "Select a group"
+        },
         "probe": {
           "description": "모니터는 선택한 모든 프로브에서 실행되며 각 프로브의 결과를 위치로 표시합니다.",
           "label": "프로브",
@@ -1030,7 +1036,8 @@
         "snmp": "SNMP 모니터",
         "sqlserver": "Microsoft SQL Server 모니터",
         "tcp": "TCP 포트 모니터",
-        "smtp": "SMTP 메일 서버 모니터"
+        "smtp": "SMTP 메일 서버 모니터",
+        "group": "Group"
       },
       "smtp": {
         "authentication_title": "인증 (선택사항)",
@@ -1061,6 +1068,10 @@
         "use_direct_tls": "직접 TLS 사용 (SMTPS)",
         "use_direct_tls_description": "STARTTLS 대신 직접 TLS 연결(SMTPS)을 사용합니다. 포트 465에 필요합니다. 선택 해제 시 STARTTLS(포트 587/25)를 사용합니다.",
         "port_465_warning": "포트 465는 일반적으로 직접 TLS (SMTPS)를 필요로 합니다. 안전한 연결을 위해 '직접 TLS 사용 (SMTPS)'를 활성화하십시오."
+      },
+      "group": {
+        "description": "A group holds other monitors. It is never checked; its status is the worst of its members'.",
+        "title": "Group"
       }
     },
     "page": {
@@ -1106,6 +1117,9 @@
       },
       "expiring_soon": "만료 임박",
       "for": "대상",
+      "group": {
+        "description": "This is a group. It is never checked and has no heartbeats of its own; its status follows its members."
+      },
       "live_status": "실시간 상태",
       "locations": {
         "all": "모든 위치",

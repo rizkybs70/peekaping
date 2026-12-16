@@ -65,9 +65,9 @@ func (s *recordingMonitorService) UpdatePartial(ctx context.Context, workspaceID
 	return s.Service.UpdatePartial(ctx, workspaceID, id, dto, noPublish)
 }
 
-func (s *recordingMonitorService) Delete(ctx context.Context, workspaceID workspace.ID, id string) error {
+func (s *recordingMonitorService) Delete(ctx context.Context, workspaceID workspace.ID, id string, deleteChildren bool) error {
 	s.record("Delete")
-	return s.Service.Delete(ctx, workspaceID, id)
+	return s.Service.Delete(ctx, workspaceID, id, deleteChildren)
 }
 
 // failMessage returns the message of an error response.
