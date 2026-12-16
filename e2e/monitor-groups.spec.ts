@@ -18,8 +18,10 @@ async function createGroup(page: Page, name: string, parentLabel?: string) {
 
   if (parentLabel) {
     // A group's form offers the group selector too: groups nest. The options are labelled with the
-    // groups above them, so a nested one reads "outer / inner".
+    // groups above them, so a nested one reads "outer / inner". The selector appears once the form
+    // has the list of groups to offer, so wait for it rather than racing the query.
     const select = page.getByRole('combobox', { name: 'Parent group', exact: true });
+    await expect(select).toBeVisible({ timeout: 15_000 });
     await select.click();
     await page.getByRole('option', { name: parentLabel, exact: true }).click();
     await expect(select).toHaveText(parentLabel);
@@ -39,6 +41,7 @@ async function createMember(page: Page, name: string, parentLabel: string) {
   await page.locator('input[name="name"]').fill(name);
 
   const select = page.getByRole('combobox', { name: 'Parent group', exact: true });
+  await expect(select).toBeVisible({ timeout: 15_000 });
   await select.click();
   await page.getByRole('option', { name: parentLabel, exact: true }).click();
   await expect(select).toHaveText(parentLabel);
