@@ -131,9 +131,9 @@ jobs:
           - { name: dev-web, tag: peekaping-web, context: ., file: apps/web/Dockerfile }
     steps:
     - uses: actions/checkout@v5
-    - uses: docker/setup-buildx-action@v3
+    - uses: docker/setup-buildx-action@v4
     - name: Build ${{ matrix.name }} image
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@v7
       with:
         context: ${{ matrix.context }}
         file: ${{ matrix.file }}
@@ -159,9 +159,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v5
-    - uses: docker/setup-buildx-action@v3
+    - uses: docker/setup-buildx-action@v4
     - name: Build single image
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@v7
       with:
         context: .
         file: Dockerfile.single
