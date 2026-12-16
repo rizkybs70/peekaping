@@ -139,8 +139,9 @@ ran with `-c 1 -w <timeout>` and so has the same behaviour.
 | `type: "group"` executor, registered on the server only | `executor.WithGroupChildren` |
 
 The migration is additive: an existing install gains a nullable column and nothing else changes. The
-probe binary carries no group code — a group check needs the API's heartbeat store — so
-`FindActiveByProbeAnyWorkspace` keeps filtering `m.type <> 'group'`.
+probe binary carries no group code — a group's check reads this server's heartbeat store — so a remote
+probe never receives one (`FindActiveByProbeAnyWorkspace` filters `m.type <> 'group'` for it), while the
+local probe's page keeps them because the server's own scheduler is what runs them.
 
 ## Build and test
 
