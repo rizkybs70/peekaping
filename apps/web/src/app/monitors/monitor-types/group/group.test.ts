@@ -45,4 +45,25 @@ describe("group monitor type", () => {
   it("keeps a group's name, as every type does", () => {
     expect(groupSchema.safeParse({ ...groupDefaultValues, name: "Group" }).success).toBe(true);
   });
+
+  // A group's channels are its own: the form may tick several, tick none, and an edit that leaves
+  // the picker alone must send what the monitor already had.
+  it("creates a group on the channels the form ticked", () => {
+    const body = serialize({ ...groupDefaultValues, notification_ids: ["c1", "c2"] });
+    expect(body.notification_ids).toEqual(["c1", "c2"]);
+  });
+
+  it("keeps the group's channels through an edit that changes nothing else", () => {
+    const stored = saved(serialize({ ...groupDefaultValues, notification_ids: ["c1"] }));
+    expect(serialize(deserialize(stored)).notification_ids).toEqual(["c1"]);
+  });
+
+  it("carries an emptied selection, so taking the last channel off is saved", () => {
+    const stored = saved(serialize({ ...groupDefaultValues, notification_ids: ["c1"] }));
+    expect(serialize({ ...deserialize(stored), notification_ids: [] }).notification_ids).toEqual([]);
+  });
+
+  it("creates a group with no channel at all", () => {
+    expect(serialize(groupDefaultValues).notification_ids).toEqual([]);
+  });
 });

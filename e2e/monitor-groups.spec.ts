@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { adminAPI, createWebhookChannel, deleteCreated } from './support/api';
 
 // The group tree: a group holds monitors, a group may sit in another group, the list draws the
 // hierarchy folded by default, and deleting a group can take everything it holds with it. This is
@@ -78,6 +79,18 @@ async function createStandalone(page: Page, name: string) {
 
 const searchMonitors = (page: Page, name: string) =>
   page.goto(`/monitors?search=${encodeURIComponent(name.toLowerCase())}`);
+
+// The chip the notification picker draws for a channel the monitor holds: it is the only part of
+// the picker that distinguishes a ticked channel from one that is merely on offer
+const channelChip = (page: Page, channelName: string) =>
+  page.getByRole('button', { name: `Remove ${channelName}`, exact: true });
+
+// The monitor as the API holds it, so a test can read back what the form saved
+async function storedMonitor(api: APIRequestContext, id: string) {
+  const response = await api.get(`monitors/${id}`);
+  expect(response.status(), await response.text()).toBe(200);
+  return (await response.json()).data as { notification_ids: string[] };
+}
 
 test.describe('Monitor groups', () => {
   test('@critical a group holds its members, nests, shows the path, and takes them with it', async ({
@@ -168,5 +181,56 @@ test.describe('Monitor groups', () => {
     }
     await searchMonitors(page, token);
     await expect(page.getByText('No monitors found')).toBeVisible({ timeout: 10_000 });
+  });
+
+  test('@critical a group keeps the notification channels its form was given', async ({ page }) => {
+    const api = await adminAPI(page);
+    const group = randomName('e2e group notify');
+    const channelName = randomName('e2e channel');
+    const channel = await createWebhookChannel(api, channelName, 'http://127.0.0.1:9/e2e-hook');
+    let groupId = '';
+
+    try {
+      // Creating a group offers the picker the other types have, and the channel it offers is the
+      // workspace's own
+      await page.goto('/monitors/new');
+      const type = page.getByRole('combobox', { name: 'Type', exact: true });
+      await type.click();
+      await page.getByRole('option', { name: 'Group', exact: true }).click();
+      await expect(type).toHaveText('Group');
+      await page.locator('input[name="name"]').fill(group);
+
+      const picker = page.getByRole('combobox', { name: 'Add Notifier', exact: true });
+      await expect(picker).toBeVisible({ timeout: 15_000 });
+      await picker.click();
+      await page.getByRole('option', { name: channelName, exact: true }).click();
+      await expect(channelChip(page, channelName)).toBeVisible();
+
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await expect(page).toHaveURL(/\/monitors\/(?!new$)[A-Za-z0-9-]+$/, { timeout: 10_000 });
+      groupId = page.url().split('/').pop() ?? '';
+      expect((await storedMonitor(api, groupId)).notification_ids).toEqual([channel.id]);
+
+      // The edit form shows what the group holds, and saving it without a change keeps it: an
+      // unread assignment is what would silently drop a group's alerting
+      await page.goto(`/monitors/${groupId}/edit`);
+      await expect(channelChip(page, channelName)).toBeVisible({ timeout: 15_000 });
+      await page.getByRole('button', { name: 'Update', exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/monitors/${groupId}$`), { timeout: 10_000 });
+      expect((await storedMonitor(api, groupId)).notification_ids).toEqual([channel.id]);
+
+      // And taking the last channel off saves the empty selection
+      await page.goto(`/monitors/${groupId}/edit`);
+      await expect(channelChip(page, channelName)).toBeVisible({ timeout: 15_000 });
+      await channelChip(page, channelName).click();
+      await expect(channelChip(page, channelName)).toBeHidden();
+      await page.getByRole('button', { name: 'Update', exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/monitors/${groupId}$`), { timeout: 10_000 });
+      expect((await storedMonitor(api, groupId)).notification_ids).toEqual([]);
+    } finally {
+      if (groupId) await deleteCreated(api, `monitors/${groupId}`);
+      await deleteCreated(api, `notification-channels/${channel.id}`);
+      await api.dispose();
+    }
   });
 });
