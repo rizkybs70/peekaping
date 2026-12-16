@@ -75,7 +75,7 @@ jobs:
       # combinations an event skips are left out of the matrix itself.
       e2e: ${{ steps.e2e.outputs.matrix }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
       with:
         fetch-depth: 0
     - name: Check for single-mode files
@@ -130,7 +130,7 @@ jobs:
           - { name: dev-migrate, tag: peekaping-migrate, context: apps/server, file: apps/server/infra/Dockerfile.migrate }
           - { name: dev-web, tag: peekaping-web, context: ., file: apps/web/Dockerfile }
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
     - uses: docker/setup-buildx-action@v3
     - name: Build ${{ matrix.name }} image
       uses: docker/build-push-action@v6
@@ -141,7 +141,7 @@ jobs:
         outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.name }}.tar
         cache-from: type=gha,scope=e2e-${{ matrix.name }}
         cache-to: type=gha,scope=e2e-${{ matrix.name }},mode=max
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v6
       with:
         name: image-${{ matrix.name }}
         path: ${{ runner.temp }}/${{ matrix.name }}.tar
@@ -158,7 +158,7 @@ jobs:
     if: ${{ needs.changes.outputs.single == 'true' }}
     runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
     - uses: docker/setup-buildx-action@v3
     - name: Build single image
       uses: docker/build-push-action@v6
@@ -169,7 +169,7 @@ jobs:
         outputs: type=docker,dest=${{ runner.temp }}/single.tar
         cache-from: type=gha,scope=e2e-single
         cache-to: type=gha,scope=e2e-single,mode=max
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v6
       with:
         name: image-single
         path: ${{ runner.temp }}/single.tar
@@ -187,9 +187,9 @@ jobs:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
     - name: Download image
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v7
       with:
         name: image-single
         path: ${{ runner.temp }}/images
@@ -219,8 +219,8 @@ jobs:
       E2E_MAILPIT_URL: http://localhost:8025
     steps:
     # Prepare environment and dependencies
-    - uses: actions/checkout@v4
-    - uses: actions/setup-node@v4
+    - uses: actions/checkout@v5
+    - uses: actions/setup-node@v5
       with:
         node-version-file: .nvmrc
     - uses: oven-sh/setup-bun@v2
@@ -232,7 +232,7 @@ jobs:
     # build follows the Playwright version, which bun.lock pins.
     - name: Cache Playwright browsers
       id: playwright-cache
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -244,7 +244,7 @@ jobs:
       if: steps.playwright-cache.outputs.cache-hit == 'true'
       run: bunx playwright install-deps chromium
     - name: Download images
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v7
       with:
         pattern: ${{ matrix.config == 'dev' && 'image-dev-*' || 'image-single' }}
         path: ${{ runner.temp }}/images
@@ -252,7 +252,7 @@ jobs:
     # The dev stack runs this image as its `probe` service, and the remote probe specs start it
     # themselves.
     - name: Download the probe image
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v7
       with:
         name: image-probe
         path: ${{ runner.temp }}/images
@@ -380,7 +380,7 @@ jobs:
       if: always()
       run: docker compose down
 
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v6
       if: ${{ !cancelled() }}
       with:
         name: playwright-report-${{ matrix.config }}-${{ matrix.database }}${{ matrix.suite == 'cloud' && '-cloud' || matrix.suite == 'critical' && '-critical' || '' }}

@@ -57,6 +57,13 @@ the same workspace, is itself, or already sits under the monitor being edited (a
 
 `PATCH /api/v1/monitors/{id}` is the partial update and does not carry `parent_id` at all.
 
+### Probes
+
+A group runs on no probe. Its check reads its members inside the server's own process, which is where
+their heartbeats are, so the server keeps no probe row for a group and its form does not ask for one:
+a group is stored with an empty `probe_ids` whatever the request sends, and it needs no probe ticked to
+be created.
+
 ### Deleting a group
 
 `DELETE /api/v1/monitors/{id}` takes `delete_children`, default `false`:
