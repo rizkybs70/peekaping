@@ -46,6 +46,13 @@ import { useProbes } from "@/hooks/useProbes";
 import { useWorkspacePath } from "@/hooks/useWorkspacePath";
 import { orderMonitorsForList } from "./monitors-tree";
 
+// How many monitors a page of the list holds. The list is a tree: a group's members are drawn under
+// it, so the group has to be in the pages that were loaded for them to nest instead of falling back
+// to top level rows, and the groups come first in the order the list is drawn in. A page of 20 was
+// smaller than this install's whole list, which left the groups, the oldest monitors, on the second
+// page. The API takes up to 1000, and the list loads the next page as the user scrolls.
+const MONITORS_PAGE_SIZE = 100;
+
 const MonitorsPage = () => {
   const navigate = useNavigate();
   const workspacePath = useWorkspacePath();
@@ -113,7 +120,7 @@ const MonitorsPage = () => {
     useInfiniteQuery({
       ...getMonitorsInfiniteOptions({
         query: {
-          limit: 20,
+          limit: MONITORS_PAGE_SIZE,
           q: debouncedSearch || undefined,
           active:
             activeFilter === "all"
@@ -137,7 +144,7 @@ const MonitorsPage = () => {
       }),
       getNextPageParam: (lastPage, pages) => {
         const lastLength = lastPage.data?.length || 0;
-        if (lastLength < 20) return undefined;
+        if (lastLength < MONITORS_PAGE_SIZE) return undefined;
         return pages.length;
       },
       initialPageParam: 0,
