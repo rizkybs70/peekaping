@@ -218,6 +218,27 @@ func lockDatabase(t *testing.T, path string) (unlock func()) {
 	return unlock
 }
 
+// holdIngest holds every result's ingest before it touches the database, and returns a channel that
+// closes once one is held, and the function that lets it go. Nothing else tells a test that a
+// check's result has reached the ingest, which is where it waits for the database: a test that stops
+// peekaping while a result is being written synchronizes on this instead of on a sleep.
+func holdIngest(t *testing.T) (held <-chan struct{}, release func()) {
+	t.Helper()
+	reached, letGo := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	gate := func(ctx context.Context) {
+		once.Do(func() { close(reached) })
+		select {
+		case <-letGo:
+		case <-ctx.Done(): // the ingest's deadline ends the hold, as the database's wait would
+		}
+	}
+	ingestGate.Store(&gate)
+	t.Cleanup(func() { ingestGate.Store(nil) })
+	var released sync.Once
+	return reached, func() { released.Do(func() { close(letGo) }) }
+}
+
 // countHeartbeats counts the monitor's heartbeats in the database, once peekaping has closed it
 func countHeartbeats(t *testing.T, path, monitorID string) int {
 	t.Helper()

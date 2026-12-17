@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"time"
 	_ "time/tzdata" // embed the zone database so TZ works in images without tzdata
 
@@ -30,6 +31,7 @@ import (
 	"peekaping/internal/modules/error_reporting"
 	"peekaping/internal/modules/events"
 	"peekaping/internal/modules/heartbeat"
+	"peekaping/internal/modules/ingester/ingest"
 	"peekaping/internal/modules/metrics"
 	"peekaping/internal/modules/monitor"
 	"peekaping/internal/modules/monitor_tls_info"
@@ -69,6 +71,12 @@ var telemetrySchedule = telemetry.DefaultSchedule
 
 // serverTimeouts are how long the HTTP server waits on a client. A test may shorten them.
 var serverTimeouts = httpx.DefaultTimeouts()
+
+// ingestGate, when set, runs inside the ingest of a check's result, before it touches the database.
+// A test sets one to hold a result on its way in, since nothing else tells it that the ingest has
+// started: a test that stops peekaping while a result is being written needs to know it waits for
+// that. Nothing in production sets one, so it costs an atomic load per result.
+var ingestGate atomic.Pointer[func(context.Context)]
 
 func main() {
 	// A panic that ends the process is reported before it does, unless the admin opted out. Reports
@@ -216,6 +224,17 @@ func run(ctx context.Context, cfg *Config, logger *zap.SugaredLogger, listener n
 	return nil
 }
 
+// gatedIngestService is the ingest service with the test's gate in front of it: a result is held
+// before it reads or writes anything
+type gatedIngestService struct{ ingest.Service }
+
+func (g gatedIngestService) Ingest(ctx context.Context, r *ingest.Result) error {
+	if gate := ingestGate.Load(); gate != nil {
+		(*gate)(ctx)
+	}
+	return g.Service.Ingest(ctx, r)
+}
+
 // newContainer registers peekaping's dependencies, with error reporting set up but still off
 func newContainer(internalCfg *config.Config, logger *zap.SugaredLogger) (*dig.Container, error) {
 	container := dig.New()
@@ -225,6 +244,12 @@ func newContainer(internalCfg *config.Config, logger *zap.SugaredLogger) (*dig.C
 	// Every module logs through the caller's logger
 	if err := container.Decorate(func() *zap.SugaredLogger { return logger }); err != nil {
 		return nil, fmt.Errorf("failed to decorate the logger: %w", err)
+	}
+	// A test's gate holds a check's result on its way into the database; production sets none
+	if err := container.Decorate(func(service ingest.Service) ingest.Service {
+		return gatedIngestService{Service: service}
+	}); err != nil {
+		return nil, fmt.Errorf("failed to decorate the ingest service: %w", err)
 	}
 	// Error reports stay off until startJobs applies the admin's choice
 	if err := app.SetupErrorReporting(container, internalCfg); err != nil {
