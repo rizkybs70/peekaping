@@ -24,6 +24,7 @@ import (
 	"peekaping/internal/config"
 	"peekaping/internal/infra"
 	"peekaping/internal/modules/heartbeat"
+	"peekaping/internal/modules/ingester/ingest"
 	"peekaping/internal/utils"
 	"peekaping/internal/validation"
 
@@ -216,6 +217,68 @@ func lockDatabase(t *testing.T, path string) (unlock func()) {
 	}
 	t.Cleanup(unlock)
 	return unlock
+}
+
+// holdIngest holds every result's ingest before it touches the database, and returns a channel that
+// closes once one is held, and the function that lets it go. Nothing else tells a test that a
+// check's result has reached the ingest, which is where it waits for the database: a test that stops
+// peekaping while a result is being written synchronizes on this instead of on a sleep.
+func holdIngest(t *testing.T) (held <-chan struct{}, release func()) {
+	t.Helper()
+	reached, letGo := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	gate := func(ctx context.Context) {
+		once.Do(func() { close(reached) })
+		select {
+		case <-letGo:
+		case <-ctx.Done(): // the ingest's deadline ends the hold, as the database's wait would
+		}
+	}
+	ingestGate.Store(&gate)
+	t.Cleanup(func() { ingestGate.Store(nil) })
+	var released sync.Once
+	return reached, func() { released.Do(func() { close(letGo) }) }
+}
+
+// recordingIngest is an ingest service that notes the results it is given
+type recordingIngest struct {
+	calls  int
+	result *ingest.Result
+	seen   *[]string
+}
+
+func (r *recordingIngest) Ingest(_ context.Context, result *ingest.Result) error {
+	r.calls++
+	r.result = result
+	*r.seen = append(*r.seen, "ingest")
+	return nil
+}
+
+// The gate is nil unless a test sets one, which is what makes the decorator a passthrough for
+// production: it hands the result to the service it wraps, unchanged.
+func TestGatedIngestService_WithoutAGateStoresTheResult(t *testing.T) {
+	require.Nil(t, ingestGate.Load(), "nothing sets a gate except a test")
+	inner := &recordingIngest{seen: &[]string{}}
+	result := &ingest.Result{}
+
+	require.NoError(t, gatedIngestService{Service: inner}.Ingest(t.Context(), result))
+
+	assert.Equal(t, 1, inner.calls)
+	assert.Same(t, result, inner.result)
+}
+
+// With a gate set, it runs before the result reaches the service: that is the point of it, and it is
+// all it can do.
+func TestGatedIngestService_RunsTheGateBeforeTheIngest(t *testing.T) {
+	seen := []string{}
+	gate := func(context.Context) { seen = append(seen, "gate") }
+	ingestGate.Store(&gate)
+	t.Cleanup(func() { ingestGate.Store(nil) })
+	inner := &recordingIngest{seen: &seen}
+
+	require.NoError(t, gatedIngestService{Service: inner}.Ingest(t.Context(), &ingest.Result{}))
+
+	assert.Equal(t, []string{"gate", "ingest"}, seen)
 }
 
 // countHeartbeats counts the monitor's heartbeats in the database, once peekaping has closed it

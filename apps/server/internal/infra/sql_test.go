@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/driver/sqliteshim"
@@ -136,6 +138,111 @@ func TestGracefulSQLiteShutdown_CheckpointsAndClosesWithoutAFullIntegrityCheck(t
 	} else {
 		require.ErrorIs(t, err, os.ErrNotExist)
 	}
+}
+
+// holdTheWriteLock holds the database's write lock from another connection, as another process would,
+// and returns the function that lets it go.
+func holdTheWriteLock(t *testing.T, path string) (release func()) {
+	t.Helper()
+	writer, err := sql.Open(sqliteshim.ShimName, "file:"+path+"?mode=rw&_pragma=busy_timeout(5000)")
+	require.NoError(t, err)
+	writer.SetMaxOpenConns(1)
+	_, err = writer.Exec("BEGIN IMMEDIATE")
+	require.NoError(t, err)
+	var released sync.Once
+	release = func() { released.Do(func() { _, _ = writer.Exec("ROLLBACK"); _ = writer.Close() }) }
+	t.Cleanup(release)
+	return release
+}
+
+func sqliteBusyTimeout(t *testing.T, db *bun.DB) int {
+	t.Helper()
+	var ms int
+	require.NoError(t, db.QueryRow("PRAGMA busy_timeout").Scan(&ms))
+	return ms
+}
+
+// SQLite reports a checkpoint that another writer blocked by returning busy as its first column, and
+// no error at all: a close that only reads the error says it truncated a log it didn't touch.
+func TestGracefulSQLiteShutdown_ReportsACheckpointAnotherWriterBlocked(t *testing.T) {
+	t.Setenv("BUNDEBUG", "0")
+	path := filepath.Join(t.TempDir(), "peekaping.db")
+	db, err := ProvideSQLDB(&config.Config{DBType: "sqlite", DBName: path}, zap.NewNop().Sugar())
+	require.NoError(t, err)
+	_, err = db.Exec("CREATE TABLE heartbeats (id INTEGER PRIMARY KEY, msg TEXT)")
+	require.NoError(t, err)
+	holdTheWriteLock(t, path)
+
+	logger, logs := observedLogger()
+	require.NoError(t, GracefulSQLiteShutdown(db, "sqlite", logger))
+
+	assert.Equal(t, 0, logs.FilterMessage("WAL checkpoint completed successfully").Len(),
+		"the log wasn't truncated, so the close must not report a checkpoint that ran")
+	assert.Equal(t, 1, logs.FilterMessageSnippet("Another writer holds the database").Len(),
+		"the close says why it didn't checkpoint")
+}
+
+// A close that can't checkpoint loses nothing: the frames it would have moved stay in the
+// write-ahead log, which the next start reads.
+func TestGracefulSQLiteShutdown_KeepsTheHeartbeatsAnotherWriterHoldsTheLockFor(t *testing.T) {
+	t.Setenv("BUNDEBUG", "0")
+	path := filepath.Join(t.TempDir(), "peekaping.db")
+	db, err := ProvideSQLDB(&config.Config{DBType: "sqlite", DBName: path}, zap.NewNop().Sugar())
+	require.NoError(t, err)
+	_, err = db.Exec("CREATE TABLE heartbeats (id INTEGER PRIMARY KEY, msg TEXT)")
+	require.NoError(t, err)
+	const heartbeats = 25
+	for i := range heartbeats {
+		_, err = db.Exec("INSERT INTO heartbeats (msg) VALUES (?)", fmt.Sprintf("beat %d", i))
+		require.NoError(t, err)
+	}
+	// Monitoring keeps its 5 seconds: only the close gives the wait up
+	require.Equal(t, 5000, sqliteBusyTimeout(t, db), "the connection waits for a lock while peekaping runs")
+
+	release := holdTheWriteLock(t, path)
+	require.NoError(t, GracefulSQLiteShutdown(db, "sqlite", zap.NewNop().Sugar()))
+	release()
+
+	reopened, err := ProvideSQLDB(&config.Config{DBType: "sqlite", DBName: path}, zap.NewNop().Sugar())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = reopened.Close() })
+	var stored int
+	require.NoError(t, reopened.NewRaw("SELECT count(*) FROM heartbeats").Scan(context.Background(), &stored))
+	assert.Equal(t, heartbeats, stored, "the heartbeats committed before the close are all there")
+	assert.Equal(t, 5000, sqliteBusyTimeout(t, reopened), "a new connection waits for a lock again")
+}
+
+// The close doesn't wait for a lock another writer holds. Its checkpoint and vacuum are best-effort:
+// the write-ahead log stays when they can't run, and the next start reads it. The
+// connection's busy_timeout would spend its 5 seconds on each of them instead, 10 seconds more than
+// the steps of the shutdown and past the 10 a container gets before docker kills it.
+func TestGracefulSQLiteShutdown_DoesNotWaitForTheLockAnotherWriterHolds(t *testing.T) {
+	t.Setenv("BUNDEBUG", "0")
+	path := filepath.Join(t.TempDir(), "peekaping.db")
+	db, err := ProvideSQLDB(&config.Config{DBType: "sqlite", DBName: path}, zap.NewNop().Sugar())
+	require.NoError(t, err)
+	_, err = db.Exec("CREATE TABLE heartbeats (id INTEGER PRIMARY KEY, msg TEXT)")
+	require.NoError(t, err)
+	hook := &recordQueries{}
+	db.AddQueryHook(hook)
+
+	// Another process's writer, as lockDatabase in cmd/peekaping is: a connection of its own,
+	// without the shared cache the app's connections use
+	writer, err := sql.Open(sqliteshim.ShimName, "file:"+path+"?mode=rw&_pragma=busy_timeout(5000)")
+	require.NoError(t, err)
+	writer.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = writer.Close() })
+	_, err = writer.Exec("BEGIN IMMEDIATE")
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = writer.Exec("ROLLBACK") })
+
+	startedAt := time.Now()
+	require.NoError(t, GracefulSQLiteShutdown(db, "sqlite", zap.NewNop().Sugar()))
+	elapsed := time.Since(startedAt)
+
+	assert.Contains(t, hook.queries, "PRAGMA wal_checkpoint(TRUNCATE)", "the close still tries the checkpoint")
+	assert.Less(t, elapsed, 2*time.Second, "the close waited for the lock, which costs busy_timeout, 5s per statement")
+	assert.Error(t, db.Ping(), "the database is still open")
 }
 
 // writeCorruptSQLiteDatabase builds a heartbeat-sized database at path with ProvideSQLDB and then

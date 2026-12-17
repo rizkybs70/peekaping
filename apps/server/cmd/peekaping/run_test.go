@@ -135,16 +135,30 @@ func TestRun_ShutsDownWithinSecondsWhileAWebsocketClientLongPolls(t *testing.T) 
 	in := startPeekaping(t, cfg, logger, logs)
 	in.registerAdmin(t)
 	// Its reader keeps a long poll open, which the server answers at the latest with the next
-	// ping, 25 seconds away: past Docker's default stop grace of 10 seconds
+	// ping, 25 seconds away: past Docker's default stop grace of 10 seconds. The poll is in flight
+	// before the shutdown starts, not after a sleep that guesses how long the reader takes.
 	socket := in.dialSocket(t)
-	time.Sleep(200 * time.Millisecond) // the reader sends its next long poll
+	socket.holdsAPollOpenFor(t, 0)
 
 	startedAt := time.Now()
-	require.NoError(t, in.stop(t), "run returns nil, so peekaping exits 0")
-	took := time.Since(startedAt)
-	t.Logf("shut down in %s", took.Round(time.Millisecond))
+	stopped := make(chan error, 1)
+	go func() { stopped <- in.stop(t) }()
 
-	assert.Less(t, took, 5*time.Second, "the long poll doesn't hold up the shutdown")
+	// The websocket server closes from the HTTP server's Shutdown, which answers the open long
+	// poll: the shutdown waits for that, not for the client's next ping. The rest of the shutdown
+	// is the steps' own business, each within its share, so only this one is timed.
+	require.Eventually(t, func() bool { return logs.FilterMessage("Closed the websocket server").Len() == 1 },
+		5*time.Second, 10*time.Millisecond, "the long poll doesn't hold up the shutdown")
+	t.Logf("the websocket closed in %s", time.Since(startedAt).Round(time.Millisecond))
+
+	select {
+	case err := <-stopped:
+		require.NoError(t, err, "run returns nil, so peekaping exits 0")
+	case <-time.After(shutdownTimeouts.Total()):
+		require.FailNow(t, "run didn't return within the shutdown deadline")
+	}
+	t.Logf("shut down in %s", time.Since(startedAt).Round(time.Millisecond))
+
 	select {
 	case _, open := <-socket.packets:
 		assert.False(t, open, "the websocket server ended the client's session")
@@ -184,33 +198,24 @@ func TestRun_ShutsDownWithinSecondsWhileAWebsocketClientIsConnected(t *testing.T
 	assert.Equal(t, shutdownOrder, logged(logs, shutdownOrder), "the shutdown's steps, in the order logged")
 }
 
-// ingestWaitingForTheDatabase checks a new monitor, whose result's ingest then waits for the
-// database's write lock, held by another connection until unlock is called. The scheduler stops
-// only once that ingest is done.
+// ingestWaitingForTheDatabase checks a new monitor and waits until its result is on its way into the
+// database, then holds the database's write lock from another connection and lets the result go: the
+// ingest then waits for that lock. unlock releases it, and the ingest finishes. Both waits are
+// events, so the test knows where the check is however slow the machine is.
 func (in *instance) ingestWaitingForTheDatabase(t *testing.T, cfg *Config) (monitorID string, unlock func()) {
 	t.Helper()
-	reached, answer := make(chan struct{}, 1), make(chan struct{})
-	target := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		select {
-		case reached <- struct{}{}:
-		default:
-		}
-		select {
-		case <-answer:
-		case <-r.Context().Done():
-		}
-	}))
+	target := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
 	t.Cleanup(target.Close)
 
+	held, release := holdIngest(t)
 	monitorID = in.createMonitor(t, httpMonitor("Target", target.URL, 20))
 	select {
-	case <-reached:
+	case <-held:
 	case <-time.After(wait):
-		require.FailNow(t, "the monitor wasn't checked within "+wait.String())
+		require.FailNow(t, "no check's result reached the ingest within "+wait.String())
 	}
 	unlock = lockDatabase(t, cfg.DBName)
-	close(answer)
-	time.Sleep(500 * time.Millisecond) // the ingest gets to its first write
+	release()
 	return monitorID, unlock
 }
 
