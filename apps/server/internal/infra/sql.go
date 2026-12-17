@@ -256,6 +256,15 @@ func GracefulSQLiteShutdown(db *bun.DB, dbType string, logger *zap.SugaredLogger
 
 	logger.Info("Performing graceful SQLite shutdown...")
 
+	// What follows is best-effort: the write-ahead log stays when the checkpoint doesn't run, and the
+	// next start reads it. So it doesn't wait for a lock another writer holds, which the connection's
+	// busy_timeout would do for 5 seconds on each statement: 10 seconds past the steps of the
+	// shutdown, and past the 10 a container gets before it is killed. A wait that runs out is only a
+	// warning either way.
+	if _, err := db.Exec("PRAGMA busy_timeout=0"); err != nil {
+		logger.Warnf("Failed to stop SQLite from waiting for a lock (non-fatal): %v", err)
+	}
+
 	// Checkpoint the WAL file to ensure all changes are written to the main database
 	// TRUNCATE mode checkpoints and truncates the WAL file
 	if _, err := db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
