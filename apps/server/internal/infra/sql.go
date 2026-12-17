@@ -247,6 +247,26 @@ func readSQLiteCheck(db *bun.DB, pragma string) ([]string, error) {
 	return lines, rows.Err()
 }
 
+// truncateWAL checkpoints the write-ahead log into the database file and truncates it, and says so
+// when it can't. SQLite reports a checkpoint that another writer blocked by returning busy as the
+// first of its three columns, without an error: 1 whether it was blocked, 2 the frames in the log,
+// 3 the frames it checkpointed. Asking for that result is the only way to tell: the error is nil
+// either way. The log is left for the next start to read, so this is best-effort.
+func truncateWAL(db *bun.DB, logger *zap.SugaredLogger) {
+	var busy, frames, checkpointed int
+	err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &checkpointed)
+	switch {
+	case err != nil:
+		logger.Warnf("Failed to checkpoint WAL (non-fatal): %v", err)
+	case busy != 0:
+		logger.Warnf(
+			"Another writer holds the database, so the WAL wasn't truncated (non-fatal): %d of %d frames checkpointed",
+			checkpointed, frames)
+	default:
+		logger.Info("WAL checkpoint completed successfully")
+	}
+}
+
 // GracefulSQLiteShutdown performs a graceful shutdown of SQLite database
 // This checkpoints the WAL file and ensures data integrity
 func GracefulSQLiteShutdown(db *bun.DB, dbType string, logger *zap.SugaredLogger) error {
@@ -267,11 +287,7 @@ func GracefulSQLiteShutdown(db *bun.DB, dbType string, logger *zap.SugaredLogger
 
 	// Checkpoint the WAL file to ensure all changes are written to the main database
 	// TRUNCATE mode checkpoints and truncates the WAL file
-	if _, err := db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-		logger.Warnf("Failed to checkpoint WAL (non-fatal): %v", err)
-	} else {
-		logger.Info("WAL checkpoint completed successfully")
-	}
+	truncateWAL(db, logger)
 
 	// Perform incremental vacuum to clean up fragmented space
 	if _, err := db.Exec("PRAGMA incremental_vacuum"); err != nil {
