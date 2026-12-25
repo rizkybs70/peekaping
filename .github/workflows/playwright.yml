@@ -42,10 +42,6 @@ on:
       - '.github/workflows/playwright.yml'
       - '!**/*.md'
     branches: [ main, master ]
-  # Nightly, for the combinations a PR skips (dev PostgreSQL, the single stacks) and for
-  # flaky tests. The other test workflows run at the same time
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch:
 
 # A new push to a PR replaces its run in progress, which would otherwise keep

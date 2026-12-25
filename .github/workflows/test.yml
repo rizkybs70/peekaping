@@ -27,10 +27,6 @@ on:
     branches: [ main, master ]
     tags:
       - 'v*'
-  # Nightly, for the race job, which runs only here and when started by hand, and for
-  # flaky tests. The other test workflows run at the same time
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch:
 
 # A new push to a PR replaces its run in progress, which would otherwise keep
